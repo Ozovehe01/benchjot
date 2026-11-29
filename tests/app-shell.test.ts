@@ -34,4 +34,9 @@ describe("app shell", () => {
     expect(read("components/app/tab-bar.tsx")).toContain("lg:hidden");
     expect(read("components/notes/note-list.tsx")).not.toContain("MoreMenu");
   });
+
+  it("the signed-in home is inside the app's frame too (sidebar, tab bar, account), not the bare list", () => {
+    const home = read("app/page.tsx");
+    expect(home).toMatch(/if \(await isSignedIn\(\)\) \{[\s\S]*?<AppShell username=\{account\.username\}>\s*<NoteList \/>\s*<\/AppShell>/);
+  });
 });

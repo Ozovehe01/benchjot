@@ -5,7 +5,9 @@ import { ScreenTour, type TourScreen } from "@/components/app/showcase";
 import { ButtonLink, Logo, TextLink } from "@/components/ui";
 import { AI_MODEL_NAMES } from "@/config/app";
 import { AndroidDownload } from "@/components/account/android-download";
-import { isSignedIn } from "@/lib/server/account";
+import { redirect } from "next/navigation";
+import { AppShell } from "@/components/app/app-shell";
+import { currentAccount, isSignedIn } from "@/lib/server/account";
 
 const shot = (name: string): Pick<TourScreen, "desktop" | "phone"> => ({ desktop: `/showcase/${name}.webp`, phone: `/showcase/${name}-phone.webp` });
 
@@ -25,7 +27,16 @@ const SCREENS: readonly TourScreen[] = [
 // screens, not mock-ups), a tour of its parts, and one way to start.
 export default async function Home() {
   if (await isSignedIn()) {
-    return <NoteList />;
+    // The signed-in home is the app: in its frame (the sidebar, the phone's tab bar, the account), as
+    // every page under (app) is through its layout.
+    const account = await currentAccount();
+    if (!account) redirect("/login");
+    if (!account.username) redirect("/welcome");
+    return (
+      <AppShell username={account.username}>
+        <NoteList />
+      </AppShell>
+    );
   }
   return (
     <div className="overflow-x-clip">
