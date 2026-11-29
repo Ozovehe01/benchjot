@@ -1,0 +1,109 @@
+// POST /api/agent — one step of the agent (everything sent in the Assistant comes here). Claude
+// (lib/server/llm.ts) answers with the tool calls to make next (lib/ai/agent.ts); the browser makes
+// them on the note (it owns the cells and runs the code) and sends the next step. Nothing here reads
+// or writes the note. Same models and allowance as Fix and the seer.
+//
+// The live conversation (input.live): the first step is built from the request, the history and the
+// note; every later step adds to the end of what the browser sends back (Claude's own turns, kept
+// unchanged, and a tool_result for each of its calls), so Claude keeps its reasoning from step to
+// step and reads all but the newest part from the prompt cache. Old apps send `steps` instead: the
+// request is rebuilt from them each time.
+import { NextResponse } from "next/server";
+import { AGENT_TOOLS, agentMessages, agentRequest, agentRules, cutNativeReply, liveAnswer, parseAgentReply, readNativeReply, salvageAgentReply, type LiveMessage } from "@/lib/ai/agent";
+import { AGENT_STYLE, ASSISTANT_LONG } from "@/config/app";
+import { CHECK, askModel, modelFrom, toClaude, type ClaudeChat } from "@/lib/server/llm";
+import { readBody, requireSession, type Session } from "@/lib/server/session";
+import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, gpuAgreed, proposalReply, readKind, readTextAsk, startsWork, withoutReplaceNote } from "@/lib/ai/proposal";
+import type { AgentReply } from "@/lib/ai/agent";
+import type { z } from "zod";
+
+type AgentInput = z.infer<typeof agentRequest>;
+
+export const runtime = "nodejs";
+export const maxDuration = 300; // a long answer comes in batches (ASSISTANT_LONG)
+
+export async function POST(request: Request) {
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
+  const input = await readBody(request, (v) => agentRequest.safeParse(v));
+  if (input instanceof NextResponse) return input;
+  const answered = answersProposal(input.history);
+  const first = input.live ? !input.transcript?.length : !input.steps.length;
+  const res = await step(request, session, input);
+  // What the server adds to every answered step: replace_note held unless asked for, and on a
+  // request's first step whether the user agreed to GPU use (the app sends it with the runs it starts).
+  const reply = await replyOf(res);
+  if (!reply) return res;
+  let out: AgentReply & { turns?: unknown[]; gpuOk?: boolean } = reply;
+  const held = withoutReplaceNote(reply);
+  if (held) {
+    const check = await replyOf(await askModel(session, "haiku", "agent", [{ role: "system", content: TEXT_RULES }, { role: "user", content: input.request }], readTextAsk, CHECK));
+    if (!(check as { yes?: boolean } | null)?.yes) out = held;
+  }
+  if (first) out = { ...out, gpuOk: gpuAgreed(input.request, answered) };
+  return out === reply ? res : NextResponse.json(out);
+}
+
+/** One step: Claude's answer, or the proposal for new work the user hasn't agreed to. */
+async function step(request: Request, session: Session, input: AgentInput): Promise<Response> {
+  const read = (content: string) => parseAgentReply(input.language, content);
+  /** Whether a first step starts new work: it planned several steps, or it changes the note and the check says the request wasn't a specific instruction. */
+  const isNewWork = async (reply: AgentReply) => {
+    if (startsWork(reply)) return true;
+    if (!changesNote(reply)) return false;
+    const last = input.history.turns.at(-1);
+    const before = last ? `Their previous message: ${last.request}\n\n` : "";
+    const kind = await replyOf(await askModel(session, "haiku", "agent", [{ role: "system", content: KIND_RULES }, { role: "user", content: `${before}Their message now: ${input.request}` }], readKind, CHECK));
+    const propose = (kind as { propose?: boolean } | null)?.propose;
+    // Counted in the logs: how often the check can't answer (each such request is proposed).
+    if (propose === undefined) console.warn("proposal check failed; proposing");
+    return propose ?? true;
+  };
+  // The first step of a request that doesn't answer a proposal: multi-step work is proposed first (proposal.ts).
+  const ask = !answersProposal(input.history) && (input.live ? !input.transcript?.length : !input.steps.length);
+  if (!input.live) {
+    // Native tool calling: the model acts through the tools (AGENT_TOOLS), never JSON in its text.
+    const first = await askModel(session, modelFrom(request), "agent", agentMessages(input), read, AGENT_STYLE, { ...ASSISTANT_LONG, salvage: salvageAgentReply }, {
+      tools: AGENT_TOOLS,
+      read: (content, calls) => readNativeReply(input.language, content, calls),
+      cut: cutNativeReply,
+    });
+    if (!ask) return first;
+    const reply = await replyOf(first);
+    // Older apps: what it wrote becomes the proposal (its calls aren't made).
+    return reply && (await isNewWork(reply)) ? NextResponse.json(proposalReply(reply.message, reply.plan)) : first;
+  }
+  const before = input.transcript ?? [];
+  const added: LiveMessage[] = [];
+  if (!before.length) added.push(...(toClaude(agentMessages({ ...input, steps: [] })).messages as unknown as LiveMessage[]));
+  else {
+    const answer = liveAnswer(before.at(-1), input.results ?? [], input.notes ?? []);
+    if (answer) added.push(answer);
+  }
+  const system = agentRules(input.language);
+  const ask1 = (messages: LiveMessage[], kept: LiveMessage[]) =>
+    askModel(session, modelFrom(request), "agent", { system, messages } as unknown as ClaudeChat, read, AGENT_STYLE, undefined, {
+      tools: AGENT_TOOLS,
+      read: (content, calls, turn) => ({ ...readNativeReply(input.language, content, calls), turns: [...kept, { role: "assistant", content: turn }] }),
+      // Cut off: its unfinished turn isn't kept (its calls were never whole); what was asked is.
+      cut: (content) => ({ ...cutNativeReply(content), turns: kept }),
+    });
+  const first = await ask1([...before, ...added], added);
+  if (!ask) return first;
+  const reply = await replyOf(first);
+  if (!reply || !(await isNewWork(reply))) return first;
+  // It planned work the user hasn't agreed to: none of its calls are made, and it writes its proposal instead.
+  const turn = reply.turns?.at(-1) as LiveMessage | undefined;
+  if (turn?.role !== "assistant") return NextResponse.json(proposalReply(reply.message, reply.plan));
+  const calls = turn.content.filter((b) => b.type === "tool_use" && typeof b.id === "string");
+  const answer: LiveMessage = { role: "user", content: calls.length ? calls.map((b) => ({ type: "tool_result", tool_use_id: b.id, content: NOT_YET })) : [{ type: "text", text: NOT_YET }] };
+  const asked = [...added, turn, answer];
+  const second = await replyOf(await ask1([...before, ...asked], asked));
+  return NextResponse.json(proposalReply(second?.message || reply.message, reply.plan));
+}
+
+/** The agent's reply in a response, or null when the response is an error (it's sent as it is). */
+async function replyOf(response: Response): Promise<(AgentReply & { turns?: unknown[] }) | null> {
+  if (!response.ok) return null;
+  return (await response.clone().json()) as AgentReply & { turns?: unknown[] };
+}
