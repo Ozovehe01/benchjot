@@ -12,10 +12,11 @@ There's also an [Android app](https://github.com/Ozovehe01/benchjot-android) tha
 - Python and R run in the browser (Pyodide and WebR). Packages load on demand, and most of PyPI works.
 - Code a browser can't run goes to the server on Modal: Python with TensorFlow, PyTorch, JAX and most of PyPI, plus R, Julia, Octave (for MATLAB code), C, C++ and Fortran. A GPU is picked automatically when the code needs one, up to 10 GPU runs a day per account. Python runs can last an hour and keep going when you close the page.
 - Code written for a GPU (PyTorch `.cuda()`, CuPy) still runs where there's no GPU; it's moved to the CPU.
-- Figures, tables, animations and interactive charts (Plotly, Altair, Bokeh) are saved with the run. Each opens on its own page and downloads as PNG, SVG, PDF, CSV, MP4, GIF or HTML.
+- Figures, tables, animations and interactive charts (Plotly, Altair, Bokeh) are saved with the run. Each opens on its own page and downloads: figures and charts as PNG, JPG, WebP, SVG or PDF, tables as CSV, animations as MP4 or GIF, and interactive charts as HTML.
 - Experiment tracking: a cell that ends with `log(accuracy=acc, lr=lr)` adds its run to the note's Runs table and chart, so runs with different settings sit side by side.
 - The Data library keeps your datasets (50 MB a file, 250 MB in all). Add a file by upload or by its address, or search Hugging Face, Zenodo, OpenML, Harvard Dataverse and figshare at once. A cell opens a library file by name (`pd.read_csv("iris.csv")`) in the browser, on the phone and on the server, and `save_data("file.h5")` keeps a file a cell downloaded or made.
-- Models: anything a server run saves under `/lab` is kept between runs. The Models page lists the models there (LoRA adapters, transformers, sentence-transformers, GGUF, ONNX, scikit-learn, PyTorch, Keras), searches Hugging Face and gets a model into the lab, tries a text-generation model with a prompt on a GPU, gives the code that loads one, downloads it over a 30-minute private link, and pushes it to a repo on your Hugging Face account (private by default, with a model card). Runs can last up to 6 hours, on a T4, L4, A10G, A100, L40S, A100-80GB or H100 (`# gpu:` picks one).
+- Hugging Face can be connected (Data → Sources) for gated and private models and datasets. Nothing else needs connecting.
+- Models: anything a server run saves under `/lab` is kept between runs. The Models page lists the models there (LoRA adapters, transformers, sentence-transformers, GGUF, ONNX, scikit-learn, PyTorch, Keras), searches Hugging Face and gets a model into the lab, tries a text-generation model with a prompt on a GPU, gives the code that loads one, downloads it over a 30-minute private link, and pushes it to a repo on your Hugging Face account (private by default, with a model card). Runs can last up to 6 hours (`# timeout: 6h`), on a T4, L4, A10G, A100, L40S, A100-80GB or H100 (`# gpu:` picks one).
 - While a server cell trains, it draws the numbers it logs (or a Hugging Face Trainer's losses) live, with the progress bar's count, the time left and the GPU's use.
 - Figures collects every figure across your notes in one place, and a note's Contents lists its headings and cells to jump to.
 - Export a whole note as a Jupyter notebook, a single web page or Markdown.
@@ -26,8 +27,9 @@ There's also an [Android app](https://github.com/Ozovehe01/benchjot-android) tha
 - Projects, sub-notes, `[[links]]` between notes, and New attempt to start again from an earlier note. The Research Map shows how they connect.
 - Share a note with people by username, or with a link anyone can open. Invitations wait on the person's home; the Android app also alerts them on the phone.
 - Deleted notes wait in Recently deleted for 30 days. Notes can be pinned, and the list is grouped by date.
+- Notes, Figures, Data, Models and Map sit in a sidebar on a computer and in a tab bar on a phone.
 
-Everything is free, with nothing to connect. Fix and the Assistant run on Claude (Sonnet by default, or Haiku), on Benchjot's own Anthropic account: 50 AI requests a day and 1,000 credits (US$10 of Claude usage) a month per person. Finding related notes by meaning runs inside Supabase and doesn't count.
+Everything is free, with no card. Fix and the Assistant run on Claude (Sonnet by default, or Haiku), on Benchjot's own Anthropic account: 50 AI requests a day and 1,000 credits (US$10 of Claude usage) a month per person. Finding related notes by meaning runs inside Supabase and doesn't count.
 
 ## Run it locally
 
@@ -46,10 +48,12 @@ Environment variables (never commit their values):
 | Variable | For |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Everything. Public; data is protected by Row Level Security |
+| `ANTHROPIC_API_KEY` | Fix and the Assistant (Claude) |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google sign-in (optional) |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | Server runs |
 | `RUN_REFUND_KEY` | Giving a GPU run back when the server couldn't start |
-| `KEY_ENCRYPTION_SECRET` | Encrypting the keys people connect. 32+ random characters; never change it |
+| `KEY_ENCRYPTION_SECRET` | Encrypting the keys people connect (Hugging Face). 32+ random characters; never change it |
+| `APP_ORIGIN` | The app's address when it's on a custom domain (optional) |
 | `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` | `npm run db:migrate` only |
 
 Apply the database migrations in `supabase/migrations/` with:
@@ -76,7 +80,8 @@ Fonts: Newsreader, Inter and JetBrains Mono, under the SIL Open Font License. Li
 
 ## Limits
 
-- Server runs cost money on Modal, so GPU runs are capped at 10 a day per account, and at most 3 runs go at once.
+- Server runs cost money on Modal, so GPU runs are capped at 10 a day per account, and at most 3 runs go at once. A GPU run counts one for each hour it may take (`# timeout:`).
+- The Models lab is limited per hour: 60 refreshes, 10 download links, 20 gets (each up to 15 GB, within 5 minutes) and 20 pushes to Hugging Face. Trying a model counts as a GPU run.
 - Python in the browser can only use what Pyodide supports. TensorFlow, PyTorch, JAX and similar libraries go to the server automatically.
 - AI is limited per account to 50 requests a day (each Assistant step, Fix or look at a figure is one) and 1,000 credits a month (one credit is one US cent of what Claude charged). Asking other notes is capped at 12 requests per request.
 - Voice doesn't work in Firefox, which has no speech recognition.

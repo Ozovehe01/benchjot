@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { IconCpu, IconDatabase, IconImage, IconMap, IconPen, IconPhone, IconShare, IconSparkle, IconWrench } from "@/components/ui";
 import { Folder, Folders, LegalPage } from "@/components/app/legal-page";
+import { ANDROID_APK_32_URL, ANDROID_APK_URL } from "@/config/app";
 
 export const metadata = { title: "Guide" };
 
 // Getting started, one folder per topic: its one-line summary is the gist; open it for the how.
 export default function GuidePage() {
   return (
-    <LegalPage path="/guide" title="Guide" updated="29 November 2026" lead="One note per experiment: what you expect, the code, and what happened.">
+    <LegalPage path="/guide" title="Guide" updated="3 December 2026" lead="One note per experiment: what you expect, the code, and what happened.">
       <Folders title="Basics">
         <Folder icon={IconPen} title="Write a note" summary="Question, expectation, code, result." open>
-          <p>Write your question. Add a code cell, write what you expect above it, and run it. Write what happened below it, and mark the note Successful or Failed.</p>
+          <p>Notes, Figures, Data, Models and the Map are in the sidebar on a computer and the tab bar on a phone. Write your question. Add a code cell, write what you expect above it, and run it. Write what happened below it, and mark the note Successful or Failed.</p>
           <p>Shift+Enter runs a cell. <strong>Run all</strong> runs them in order and stops at the first that fails. Pin, Move, Export and Delete sit at the end of every note; a pinned note stays at the top of the list. Deleted notes wait 30 days in <strong>Recently deleted</strong>.</p>
         </Folder>
         <Folder icon={IconCpu} title="Where code runs" summary="Your browser first; the server for the rest.">
@@ -49,7 +50,7 @@ export default function GuidePage() {
           <p>Tap <strong>Share</strong> in a note. Add people by username, or make a link anyone can open without an account. You choose whether they see the code, and Stop sharing ends it at once.</p>
         </Folder>
         <Folder icon={IconPhone} title="Android and export" summary="Same notes on your phone, offline too.">
-          <p>The Android app has the same notes and works offline. Tap Android app on the home page to get it. <strong>Export</strong>, at the end of a note, gives you a Jupyter notebook, a web page or Markdown.</p>
+          <p>The Android app has the same notes and works offline. Download <a href={ANDROID_APK_URL} className="underline underline-offset-4">benchjot.apk</a> on your phone and open it (for an older 32-bit phone, <a href={ANDROID_APK_32_URL} className="underline underline-offset-4">benchjot-32bit.apk</a>; Android 8.0 or newer). <strong>Export</strong>, at the end of a note, gives you a Jupyter notebook, a web page or Markdown.</p>
         </Folder>
       </Folders>
       <p className="text-sm text-muted">

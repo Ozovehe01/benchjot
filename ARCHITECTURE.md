@@ -19,17 +19,19 @@ tests/            vitest (TypeScript), unittest (Python), PGlite (SQL).
 |---|---|
 | `notes/` | The domain model: schemas (zod), outcome, parent tree, links, cell notes, the research map graph |
 | `data/` | Reading and writing notes, cells and projects from the browser (SWR hooks + mutations), search |
-| `account/` | Sign-in and account settings from the browser (`auth.ts`), whether AI is connected, usernames |
+| `account/` | Sign-in and account settings from the browser (`auth.ts`), usernames |
 | `editor/` | The live Markdown note editor: parsing, formatting, note links |
 | `code/` | Code cells: languages, detection, CodeMirror setup, folding, theme, file upload |
 | `run/` | Running code: browser runner, server client, outputs (figures, tables, charts, animations), CPU/GPU choice |
 | `ai/` | Fix and the assistant (the agent): prompts, budgets, parsing, the step loop, its checks (no faked results, done only when its cells run), the plan and Undo (pure; the call itself is `server/llm.ts`) |
+| `lab/` | The Models lab: saved-model rules, the code that loads or tries one, the browser's calls to `/api/lab` |
+| `share/` | Read-only share links (`/s/<token>`): what the shared page and the Share sheet both use |
 | `files/` | Downloads: save, zip, PDF |
 | `ui/` | Hooks and helpers for components: formatting, plain-language errors, brand |
 | `web/` | Web plumbing: env, URL paths, safe redirects, CSP reports |
 | `server/` | Server-only: sessions, the signed-in account, run admission, sandbox and model access |
 
-`components/` mirrors it: `ui/` (primitives), `app/` (shell, providers, error and legal pages), `notes/`, `code/`, `outputs/`, `map/`, `account/`.
+`components/` mirrors it: `ui/` (primitives), `app/` (shell, providers, error and legal pages), `notes/`, `code/`, `outputs/`, `map/`, `account/`, `lab/` (Data, Models, Figures), `share/`.
 
 ## Providers and how to move off one
 

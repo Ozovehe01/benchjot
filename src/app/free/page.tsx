@@ -8,7 +8,7 @@ export const metadata = { title: "Free plan" };
 // What's free: the limits first, as numbers; then what each covers, one folder each.
 export default function FreePage() {
   return (
-    <LegalPage path="/free" title="Free plan" updated="29 November 2026" lead="Everything in Benchjot is free, with no card.">
+    <LegalPage path="/free" title="Free plan" updated="3 December 2026" lead="Everything in Benchjot is free, with no card.">
       <Glance
         items={[
           { value: "Unlimited", label: "notes, projects and browser runs" },
@@ -26,7 +26,7 @@ export default function FreePage() {
         </Folder>
         <Folder icon={IconServer} title="Runs on the server" summary={`CPU unlimited; GPU ${GPU_RUNS.perDay} a day. Up to 6 hours a run.`}>
           <p>Python, R, Julia, MATLAB, C, C++ and Fortran, with PyTorch, TensorFlow and any package. Up to an hour each by default, up to 6 hours with # timeout: 6h (a GPU run counts one of the day&apos;s GPU runs per hour), and up to 3 at once.</p>
-          <p>A GPU (a T4) is chosen when the code needs one: {GPU_RUNS.perDay} GPU runs a day. CPU runs aren&apos;t counted.</p>
+          <p>A GPU is chosen when the code needs one (a T4, or a bigger one for a large model): {GPU_RUNS.perDay} GPU runs a day. CPU runs aren&apos;t counted.</p>
         </Folder>
         <Folder icon={IconCpu} title="Models" summary="Search unlimited; lab work limited per hour.">
           <p>Searching Hugging Face is unlimited. Each hour: 60 refreshes of your lab, 10 download links, 20 gets and 20 pushes to Hugging Face. A get copies up to 15 GB and must finish within 5 minutes. Trying a model counts one of the day&apos;s GPU runs.</p>

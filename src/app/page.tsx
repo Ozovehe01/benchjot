@@ -18,7 +18,7 @@ const SCREENS: readonly TourScreen[] = [
   { id: "runs", label: "Experiment tracking", title: "Every run, side by side", text: "End a cell with log(accuracy=acc, lr=lr) and each run joins the note's Runs table and chart. Tick two to see what changed.", ...shot("note-runs") },
   { id: "models", label: "Models", title: "Find a model, train it, ship it", text: "Search Hugging Face and get a model into your lab. Train it in a cell and watch the loss fall as it runs. Try it with a prompt, then download it or push it to your Hugging Face.", ...shot("models") },
   { id: "data", label: "Data", title: "Real data from five platforms", text: "Search Hugging Face, Zenodo, OpenML, Harvard Dataverse and figshare at once, upload a file, or add one by its address. Any cell opens it by name; save_data() keeps what a cell downloads.", ...shot("data") },
-  { id: "figures", label: "Figures", title: "Every figure in one place", text: "Plots, charts and animations from all your notes, searchable. Each opens at its cell and downloads as PNG, SVG or PDF.", ...shot("figures") },
+  { id: "figures", label: "Figures", title: "Every figure in one place", text: "Plots, charts and animations from all your notes, searchable. Each opens at its cell and downloads as PNG, JPG, WebP, SVG or PDF.", ...shot("figures") },
   { id: "map", label: "Research map", title: "See how your work connects", text: "Links, sub-notes and new attempts, drawn as a map. Filled dots worked, red ones failed, hollow ones aren't marked yet.", ...shot("map") },
   { id: "notes", label: "Notes", title: "One note per experiment", text: "Projects, pinned notes, notes shared with you, and search across titles, notes and code. The same notes on Android, offline too.", ...shot("notes") },
 ];
