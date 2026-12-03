@@ -85,7 +85,7 @@ describe("landing note preview", () => {
     const dialog = readFileSync(new URL("../src/components/account/android-download.tsx", import.meta.url), "utf8");
     expect(page).toMatch(/<nav aria-label="Account"[\s\S]*<AndroidDownload[\s\S]*<\/nav>/);
     expect(settings).not.toContain("AndroidDownload");
-    expect(ANDROID_APK_URL).toBe("https://github.com/Ozovehe1/benchjot-android/releases/latest/download/benchjot.apk");
+    expect(ANDROID_APK_URL).toBe("https://github.com/Ozovehe01/benchjot-android/releases/latest/download/benchjot.apk");
     expect(dialog).toContain("href={ANDROID_APK_URL}");
   });
 

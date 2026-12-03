@@ -4,7 +4,7 @@ A notebook for coding experiments: https://benchjot.vercel.app
 
 Each note holds what you meant to try, the code you ran, what it printed and drew, and whether it worked. Notes link to each other, so a line of work (attempt 1, attempt 2, the fix that finally worked) stays in one place instead of being spread across scripts and chat logs. Each note has an Assistant that does the work in it and can draw on your other notes.
 
-There's also an [Android app](https://github.com/Ozovehe1/benchjot-android) that uses the same account.
+There's also an [Android app](https://github.com/Ozovehe01/benchjot-android) that uses the same account.
 
 ## What it does
 

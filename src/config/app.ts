@@ -54,8 +54,8 @@ export const ASSISTANT_HISTORY = { days: 30, turns: 6, maxSummaryChars: 1_500, m
 export const GPU_RUNS = { perDay: 10 } as const;
 
 /** The Android app: always the newest build (GitHub serves the latest release's APK at this address). */
-export const ANDROID_APK_URL = "https://github.com/Ozovehe1/benchjot-android/releases/latest/download/benchjot.apk";
+export const ANDROID_APK_URL = "https://github.com/Ozovehe01/benchjot-android/releases/latest/download/benchjot.apk";
 /** The same app for older 32-bit phones (benchjot.apk is for 64-bit ones, almost every phone now). */
-export const ANDROID_APK_32_URL = "https://github.com/Ozovehe1/benchjot-android/releases/latest/download/benchjot-32bit.apk";
+export const ANDROID_APK_32_URL = "https://github.com/Ozovehe01/benchjot-android/releases/latest/download/benchjot-32bit.apk";
 /** Its release notes and every earlier build. */
-export const ANDROID_RELEASES_URL = "https://github.com/Ozovehe1/benchjot-android/releases";
+export const ANDROID_RELEASES_URL = "https://github.com/Ozovehe01/benchjot-android/releases";
