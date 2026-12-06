@@ -26,7 +26,7 @@ There's also an [Android app](https://github.com/Ozovehe01/benchjot-android) tha
 - Notes connect: the Assistant finds your other notes by words or by meaning (pgvector), reads their graphs, and asks their own agents, which answer read-only and can pass a question on once. It proposes changes to other notes; they're applied only when you tap Apply.
 - Projects, sub-notes, `[[links]]` between notes, and New attempt to start again from an earlier note. The Research Map shows how they connect.
 - Share a note with people by username, or with a link anyone can open. Invitations wait on the person's home; the Android app also alerts them on the phone.
-- Deleted notes wait in Recently deleted for 30 days. Notes can be pinned, and the list is grouped by date.
+- Delete shows Undo for a few seconds, and deleted notes wait in Recently deleted for 30 days. Deleting one for good removes its saved figures and tables too. Notes can be pinned, and the list is grouped by date.
 - Notes, Figures, Data, Models and Map sit in a sidebar on a computer and in a tab bar on a phone.
 
 Everything is free, with no card. Fix and the Assistant run on Claude (Sonnet by default, or Haiku), on Benchjot's own Anthropic account: 50 AI requests a day and 1,000 credits (US$10 of Claude usage) a month per person. Finding related notes by meaning runs inside Supabase and doesn't count.
