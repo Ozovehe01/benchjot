@@ -17,6 +17,7 @@ import { linkedIds, OTHER_NOTES_MAX, rankOtherNotes, type OtherNote, type OtherN
 import { DEFAULT_LANGUAGE } from "../code/languages";
 import { savedTurn, type AssistantAnswer, type AssistantTask, type SavedTurn } from "../ai/assistant";
 import { outcomeParam, type OutcomeFilter } from "../notes/outcome";
+import { goneCells, isCellFolder } from "../run/outputs";
 import {
   notePatch,
   firstIssue,
@@ -277,14 +278,41 @@ export async function restoreNote(id: string): Promise<void> {
   void refreshLists();
 }
 
-/** Deletes notes for good, now (from Recently Deleted): their cells and shares go too. */
+/**
+ * Deletes notes for good, now (from Recently Deleted): their cells and shares go too, and then the
+ * figure and table files their runs saved (best effort: a file left behind is swept later).
+ */
 export async function deleteNotesForever(ids: readonly string[]): Promise<void> {
+  const cellIds: string[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const part = ids.slice(i, i + 100);
+    const cells = check(await supabase().from("cells").select("id").in("note_id", part)) as { id: string }[];
     await write(async () => done(await supabase().from("notes").delete().in("id", part)));
+    cellIds.push(...cells.map((c) => c.id));
   }
   for (const id of ids) await globalMutate(keys.note(id), undefined, { revalidate: false });
   void refreshLists();
+  if (cellIds.length) void import("../run/output-store").then((m) => m.removeCellOutputs(cellIds)).catch(() => {});
+}
+
+/** An hour: a run's files are uploaded just before its cell saves them, so younger files are left alone. */
+const SWEEP_MIN_AGE_MS = 60 * 60_000;
+
+/**
+ * Removes run files left behind by cells that are gone: notes emptied from Recently Deleted after 30
+ * days (by the database, which can't reach Storage), deleted on another device, or a removal that
+ * failed. Cells of notes still in Recently Deleted exist, so their files stay. Returns files removed.
+ */
+export async function sweepLeftoverOutputs(): Promise<number> {
+  const store = await import("../run/output-store");
+  const folders = (await store.listOutputCells()).filter(isCellFolder);
+  const existing = new Set<string>();
+  for (let i = 0; i < folders.length; i += 100) {
+    const rows = check(await supabase().from("cells").select("id").in("id", folders.slice(i, i + 100))) as { id: string }[];
+    for (const r of rows) existing.add(r.id.toLowerCase());
+  }
+  const gone = goneCells(folders, existing);
+  return gone.length ? store.removeCellOutputs(gone, SWEEP_MIN_AGE_MS) : 0;
 }
 
 // ------------------------------------------------------------------ cells

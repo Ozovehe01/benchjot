@@ -129,6 +129,14 @@ export interface CapturedOutputs {
 export const outputDir = (userId: string, cellId: string, runId: string) => `${userId}/${cellId}/${runId}`;
 export const outputPath = (dir: string, name: string) => `${dir}/${name}`;
 
+/** A cell's folder in the outputs bucket is named by the cell's id. */
+export const isCellFolder = (name: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name);
+
+/** Of the cell folders that hold run files, the ones whose cell no longer exists (ids compared in lower case). */
+export function goneCells(folders: readonly string[], existing: ReadonlySet<string>): string[] {
+  return folders.filter((f) => isCellFolder(f) && !existing.has(f.toLowerCase()));
+}
+
 /** Every file a set of outputs points at, as Storage paths. */
 export function outputPaths(o: SavedOutputs): string[] {
   return o.items.flatMap((item) => Object.values(item.files).map((n) => outputPath(o.dir, n as string)));

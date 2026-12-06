@@ -31,7 +31,8 @@ import { mapHref } from "@/lib/notes/graph";
 import { latestRun } from "@/lib/ai/assistant";
 import { backlinksTo } from "@/lib/notes/links";
 import { isOutcome, type Outcome } from "@/lib/notes/outcome";
-import { afterDeletePath } from "@/lib/web/paths";
+import { afterDeletePath, notePath } from "@/lib/web/paths";
+import { offerUndo } from "@/lib/ui/undo";
 import type { Note, NoteIndexItem, Cell } from "@/lib/notes/schemas";
 import { ancestors, childrenOf } from "@/lib/notes/tree";
 import { useAutosize } from "@/lib/ui/use-autosize";
@@ -396,10 +397,16 @@ function Editor({ note, back }: { note: Note; back: React.ReactNode }) {
     assistantButton.current?.focus();
   }
 
-  // Deleting asks nothing: the note waits 30 days in Recently Deleted and can be restored there.
+  // Deleting asks nothing: Undo shows for a few seconds, and the note waits 30 days in Recently
+  // Deleted, where it can be restored too.
   async function remove() {
     await flushAll();
-    await deleteNote(note.id);
+    const id = note.id;
+    await deleteNote(id);
+    offerUndo("Note moved to Recently deleted.", async () => {
+      await restoreNote(id);
+      router.push(notePath(id));
+    });
     // A note filed in a project (sub-notes included, they carry their own project_id) returns to that project.
     router.replace(afterDeletePath(projectId));
   }

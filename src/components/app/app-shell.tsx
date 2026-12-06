@@ -7,15 +7,19 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createNote, useProjects } from "@/lib/data";
+import { createNote, sweepLeftoverOutputs, useProjects } from "@/lib/data";
 import { cn } from "@/lib/ui/format";
 import { userMessage } from "@/lib/ui/user-message";
 import { Button, IconDatabase, IconFolder, IconImage, IconMap, IconNote, IconPlus, Logo, Notice } from "../ui";
 import { UpdateBanner } from "./update-banner";
+import { UndoToast } from "./undo-toast";
 import { SidebarBody } from "./sidebar-body";
 import { hasTabBar, TabBar } from "./tab-bar";
 import { UsernameContext } from "./account-link";
 import { readTrail, saveTrail, visit } from "@/lib/web/trail";
+
+const SWEEP_KEY = "benchjot-outputs-swept";
+const SWEEP_EVERY_MS = 24 * 60 * 60_000;
 
 export function AppShell({ children, username }: { children: React.ReactNode; username: string }) {
   const path = usePathname() ?? "/";
@@ -31,6 +35,21 @@ export function AppShell({ children, username }: { children: React.ReactNode; us
       indexedDB?.deleteDatabase("benchjot-offline");
       indexedDB?.deleteDatabase("benchjot-folder");
     } catch {}
+  }, []);
+  // Once a day per browser, a moment after opening: remove run files whose cells are gone
+  // (sweepLeftoverOutputs). Quiet and best effort.
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        const last = Number(localStorage.getItem(SWEEP_KEY) ?? 0);
+        if (Date.now() - last < SWEEP_EVERY_MS) return;
+        localStorage.setItem(SWEEP_KEY, String(Date.now()));
+      } catch {
+        return; // no storage (private window): skip, rather than sweep on every page
+      }
+      void sweepLeftoverOutputs().catch(() => {});
+    }, 5000);
+    return () => window.clearTimeout(t);
   }, []);
   if (/^\/n\/[^/]+\/out\//.test(path)) return <><UpdateBanner />{children}</>;
 
@@ -57,6 +76,7 @@ export function AppShell({ children, username }: { children: React.ReactNode; us
       <UpdateBanner />
       {children}
       {hasTabBar(path) && <TabBar path={path} />}
+      <UndoToast />
     </div>
     </UsernameContext.Provider>
   );

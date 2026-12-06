@@ -1,6 +1,7 @@
 "use client";
 // Run outputs in Supabase Storage (private bucket, owner-only RLS by folder):
-// upload a finished run's files, sign URLs to show them, delete a replaced run's.
+// upload a finished run's files, sign URLs to show them, delete a replaced run's, and delete
+// every file of cells that are gone (notes deleted for good).
 // The only module that talks to the run-outputs bucket.
 import useSWR from "swr";
 import { supabase } from "../data/supabase/client";
@@ -40,6 +41,51 @@ export async function deleteOutputs(o: SavedOutputs | null | undefined): Promise
   if (!o) return;
   const paths = outputPaths(o);
   if (paths.length) await bucket().remove(paths);
+}
+
+const LIST_PAGE = 1000;
+const REMOVE_BATCH = 100;
+
+/** One level of a folder (files and sub-folders), every page of it. */
+async function listAll(prefix: string): Promise<{ name: string; id: string | null; created_at: string | null }[]> {
+  const out: { name: string; id: string | null; created_at: string | null }[] = [];
+  for (let offset = 0; ; offset += LIST_PAGE) {
+    const { data, error } = await bucket().list(prefix, { limit: LIST_PAGE, offset, sortBy: { column: "name", order: "asc" } });
+    if (error) throw new Error(error.message, { cause: error });
+    out.push(...(data ?? []));
+    if (!data || data.length < LIST_PAGE) return out;
+  }
+}
+
+/** The cells that have run files in the user's folder (their folder names, as Storage keeps them). */
+export async function listOutputCells(): Promise<string[]> {
+  return (await listAll(await userId())).filter((e) => e.id === null).map((e) => e.name);
+}
+
+/**
+ * Deletes every run file of these cells (every run, not just the last), for notes deleted for good.
+ * With olderThanMs, only files at least that old go, so a run still uploading is never touched.
+ * Returns how many files were removed.
+ */
+export async function removeCellOutputs(cellIds: readonly string[], olderThanMs = 0): Promise<number> {
+  const uid = await userId();
+  const cutoff = Date.now() - olderThanMs;
+  const paths: string[] = [];
+  for (const cell of cellIds) {
+    for (const run of await listAll(`${uid}/${cell}`)) {
+      if (run.id !== null) continue; // a stray file directly in the cell's folder isn't a run's
+      for (const f of await listAll(`${uid}/${cell}/${run.name}`)) {
+        if (f.id === null) continue;
+        if (olderThanMs && (!f.created_at || Date.parse(f.created_at) > cutoff)) continue;
+        paths.push(`${uid}/${cell}/${run.name}/${f.name}`);
+      }
+    }
+  }
+  for (let i = 0; i < paths.length; i += REMOVE_BATCH) {
+    const { error } = await bucket().remove(paths.slice(i, i + REMOVE_BATCH));
+    if (error) throw new Error(error.message, { cause: error });
+  }
+  return paths.length;
 }
 
 /** Signed URLs for every file of a stored run, by file name. */
