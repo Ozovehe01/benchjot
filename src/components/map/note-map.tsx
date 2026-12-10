@@ -515,7 +515,7 @@ function MapCanvas({ shown, lens, focus, matches, selected, centerOn, onSelect, 
                   <NodeMark mark={n.mark} r={n.radius} />
                   {labelled.has(n.id) && (
                   <text
-                    x={n.radius + 7}
+                    x={n.radius + 11}
                     y={4}
                     fontSize={12.5}
                     fontWeight={isFocus || n.id === selected ? 600 : undefined}

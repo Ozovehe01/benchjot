@@ -197,9 +197,10 @@
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
 
-/* The assistant beside the note on a wide screen (assistant-panel.tsx): the page makes room for it. */
-@media (min-width: 1024px) {
-  .assistant-open [data-shell] { padding-right: 480px; transition: padding-right 200ms ease; }
+/* The assistant beside the note on a wide screen (assistant-panel.tsx): the page makes room for it
+   once there is room for sidebar + note + panel without crushing the note; below xl it overlays. */
+@media (min-width: 1280px) {
+  .assistant-open [data-shell] { padding-right: clamp(340px, 32vw, 440px); transition: padding-right 200ms ease; }
 }
 
 /* The assistant at half height on a phone: the page's end can scroll above the sheet. */

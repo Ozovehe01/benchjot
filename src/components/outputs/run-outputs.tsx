@@ -10,32 +10,35 @@ export function TablePreview({ table, rows = INLINE_ROWS }: { table: TableOutput
   const shown = table.rows.slice(0, rows);
   const numeric = numericColumns(table);
   return (
-    <div className="overflow-x-auto">
-      <table className="border-collapse font-mono text-xs">
-        <thead>
-          <tr>
-            {table.columns.map((c, i) => (
-              <th key={i} scope="col" className={`whitespace-nowrap border-b border-line px-2 py-1.5 font-medium text-muted ${numeric[i] ? "text-right" : "text-left"}`}>
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((r, i) => (
-            <tr key={i}>
-              {r.map((v, j) => (
-                <td
-                  key={j}
-                  className={`whitespace-nowrap border-b border-line px-2 py-1 ${j < table.index_columns ? "text-muted" : ""} ${numeric[j] ? "text-right tabular-nums" : ""}`}
-                >
-                  {v === null ? "" : String(v)}
-                </td>
+    <div className="relative">
+      <div className="overflow-x-auto pr-4">
+        <table className="border-collapse font-mono text-xs">
+          <thead>
+            <tr>
+              {table.columns.map((c, i) => (
+                <th key={i} scope="col" className={`whitespace-nowrap border-b border-line px-2 py-1.5 font-medium text-muted ${numeric[i] ? "text-right" : "text-left"}`}>
+                  {c}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((r, i) => (
+              <tr key={i}>
+                {r.map((v, j) => (
+                  <td
+                    key={j}
+                    className={`whitespace-nowrap border-b border-line px-2 py-1 ${j < table.index_columns ? "text-muted" : ""} ${numeric[j] ? "text-right tabular-nums" : ""}`}
+                  >
+                    {v === null ? "" : String(v)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-raise to-transparent" />
       {table.total_rows > shown.length && (
         <p className="py-1 font-mono text-xs text-faint">
           {shown.length} of {table.total_rows} rows
@@ -91,14 +94,30 @@ export function RunOutputs({
             {hrefs && <span className="shrink-0 text-muted">Open</span>}
           </span>
         );
+        const href = hrefs?.[i];
+        // Tables stay outside Link so users can scroll wide columns and select/copy values cleanly; the caption row opens the full view.
+        if (item.kind === "table") {
+          return (
+            <div key={i}>
+              <Preview item={item} urls={urls} tableRows={tableRows} />
+              {href ? (
+                <Link href={href} aria-label={`Open ${outputLabel(item)} ${i + 1}`} className="block hover:opacity-90">
+                  {caption}
+                </Link>
+              ) : (
+                caption
+              )}
+            </div>
+          );
+        }
         const body = (
           <>
             <Preview item={item} urls={urls} tableRows={tableRows} />
             {caption}
           </>
         );
-        return hrefs?.[i] ? (
-          <Link key={i} href={hrefs[i]} aria-label={`Open ${outputLabel(item)} ${i + 1}`} className="block hover:opacity-95">
+        return href ? (
+          <Link key={i} href={href} aria-label={`Open ${outputLabel(item)} ${i + 1}`} className="block hover:opacity-95">
             {body}
           </Link>
         ) : (

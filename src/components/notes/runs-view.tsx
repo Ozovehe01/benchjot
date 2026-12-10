@@ -22,6 +22,7 @@ export function RunsView({ runs, cells, onGoToCell, onRemove, className = "mt-12
   const [desc, setDesc] = useState(true);
   const [picked, setPicked] = useState<string[]>([]);
   const [metric, setMetric] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
   const all = runs;
   const columns = useMemo(() => loggedColumns(all), [all]);
@@ -33,20 +34,25 @@ export function RunsView({ runs, cells, onGoToCell, onRemove, className = "mt-12
   const differ = pair.length === 2 ? new Set(differences(pair[0]!.logged, pair[1]!.logged)) : null;
 
   const sortOn = (c: string | null) => {
-    if (sortBy === c) setDesc((d) => !d);
-    else (setSortBy(c), setDesc(true));
+    if (sortBy === c) {
+      setDesc((d) => !d);
+    } else {
+      setSortBy(c);
+      setDesc(true);
+    }
   };
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p.slice(-1), id]));
   const arrow = (c: string | null) => (sortBy === c ? (desc ? " ↓" : " ↑") : "");
 
   return (
     <section aria-label="Runs" className={className}>
-      <div className="mb-3">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="eyebrow">Runs <span className="tabular-nums text-faint">{all.length}</span></h2>
-        <p className="mt-1 text-sm text-muted">
-          Every run of a cell that called <code className="font-mono text-[13px] text-fg">log(…)</code>, with what it logged, so you can see what changed between runs.{" "}
-          {all.length > 1 && (picked.length === 2 ? "Bold: what differs between the two ticked runs." : "Tick two to compare them.")}
-        </p>
+        {all.length > 1 && (
+          <p className="text-xs text-muted">
+            {picked.length === 2 ? "Bold: what differs between the two ticked runs." : "Tick two to compare."}
+          </p>
+        )}
       </div>
 
       {chartMetric && all.length >= 2 && (
@@ -100,10 +106,17 @@ export function RunsView({ runs, cells, onGoToCell, onRemove, className = "mt-12
                       {formatLogged(r.logged[c])}
                     </td>
                   ))}
-                  <td className="px-2 py-2">
-                    <button type="button" aria-label={`Remove the run of ${when(r.ranAt)}`} onClick={() => window.confirm("Remove this run from the table? The cell and its output stay.") && onRemove?.(r.id)} className="grid size-7 place-items-center rounded-md text-faint hover:bg-tint hover:text-fg">
-                      <IconTrash className="size-3.5" />
-                    </button>
+                  <td className="whitespace-nowrap px-2 py-2">
+                    {confirmRemove === r.id ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs">
+                        <button type="button" onClick={() => { setConfirmRemove(null); onRemove?.(r.id); }} className="rounded px-1.5 py-0.5 font-medium text-fail hover:bg-tint">Remove</button>
+                        <button type="button" onClick={() => setConfirmRemove(null)} className="rounded px-1.5 py-0.5 text-muted hover:bg-tint hover:text-fg">Cancel</button>
+                      </span>
+                    ) : (
+                      <button type="button" aria-label={`Remove the run of ${when(r.ranAt)}`} onClick={() => setConfirmRemove(r.id)} className="grid size-7 place-items-center rounded-md text-faint hover:bg-tint hover:text-fg">
+                        <IconTrash className="size-3.5" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
@@ -123,12 +136,17 @@ function MetricChart({ runs, metric, options, onMetric, cellNo }: { runs: readon
   const W = 640, H = 150, PX = 12, PT = 12, PB = 22;
   const values = points.map((p) => p.value);
   let lo = Math.min(...values), hi = Math.max(...values);
-  if (lo === hi) (lo -= Math.abs(lo) * 0.05 || 1, hi += Math.abs(hi) * 0.05 || 1);
+  if (lo === hi) {
+    lo -= Math.abs(lo) * 0.05 || 1;
+    hi += Math.abs(hi) * 0.05 || 1;
+  }
   const x = (i: number) => PX + (i * (W - 2 * PX)) / (points.length - 1);
   const y = (v: number) => PT + ((hi - v) * (H - PT - PB)) / (hi - lo);
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
   const h = hover !== null ? points[hover] : null;
   const run = h ? runs.find((r) => r.ranAt === h.at) : null;
+  const sameDay = new Date(points[0]!.at).toDateString() === new Date(points.at(-1)!.at).toDateString();
+  const axisLabel = (iso: string) => (sameDay ? clock(iso) : listDate(iso));
 
   return (
     <figure className="card px-4 pb-3 pt-3.5 sm:px-5">
@@ -137,9 +155,9 @@ function MetricChart({ runs, metric, options, onMetric, cellNo }: { runs: readon
           <span className="font-mono text-fg">{metric}</span> over {points.length} runs
         </span>
         {options.length > 1 && (
-          <span role="group" aria-label="Metric" className="flex flex-wrap gap-1">
+          <span role="group" aria-label="Metric" className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line p-0.5">
             {options.map((m) => (
-              <button key={m} type="button" aria-pressed={m === metric} onClick={() => onMetric(m)} className={cn("rounded-full px-2.5 py-1 font-mono text-[11px] transition-colors", m === metric ? "bg-fg text-bg" : "bg-tint text-muted hover:text-fg")}>
+              <button key={m} type="button" aria-pressed={m === metric} onClick={() => onMetric(m)} className={cn("rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors", m === metric ? "bg-line font-medium text-fg" : "text-muted hover:text-fg")}>
                 {m}
               </button>
             ))}
@@ -170,9 +188,9 @@ function MetricChart({ runs, metric, options, onMetric, cellNo }: { runs: readon
           </div>
         )}
       </div>
-      <div className="mt-1 flex justify-between text-[11px] text-faint">
-        <span>{listDate(points[0]!.at)}</span>
-        <span>{listDate(points.at(-1)!.at)}</span>
+      <div className="mt-1 flex justify-between text-[11px] tabular-nums text-faint">
+        <span>{axisLabel(points[0]!.at)}</span>
+        <span>{axisLabel(points.at(-1)!.at)}</span>
       </div>
     </figure>
   );

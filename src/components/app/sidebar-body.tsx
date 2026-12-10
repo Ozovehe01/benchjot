@@ -1,5 +1,6 @@
 // The app's sidebar contents: the logo, New note, the main places, the projects and the account card.
 // Presentational (AppShell supplies the data), so the landing's showcase draws the very same sidebar.
+import { useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/ui/format";
 import { Button, IconCpu, IconDatabase, IconFolder, IconImage, IconMap, IconNote, IconPlus, Logo, Notice } from "../ui";
@@ -17,27 +18,46 @@ function NavLink({ href, on, children }: { href: string; on: boolean; children: 
 }
 
 /** What the sidebar holds: the logo, New note, the main places, the projects and the account card. Drawn here and by the landing's showcase. */
-export function SidebarBody({ path, projects, projectId, username, onNewNote, busy = false, error = null, onDismissError }: {
+export function SidebarBody({ path, projects, projectId, username, onNewNote, onCreateProject, busy = false, error = null, onDismissError }: {
   path: string;
   projects: readonly { id: string; name: string }[];
   projectId: string | null;
   username: string;
   onNewNote: () => void;
+  onCreateProject?: (name: string) => Promise<void>;
   busy?: boolean;
   error?: string | null;
   onDismissError?: () => void;
 }) {
+  const [addingProject, setAddingProject] = useState(false);
+  const [projectName, setProjectName] = useState("");
+  const [savingProject, setSavingProject] = useState(false);
+
+  async function submitProject(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = projectName.trim();
+    if (!trimmed || !onCreateProject) return;
+    setSavingProject(true);
+    try {
+      await onCreateProject(trimmed);
+      setProjectName("");
+      setAddingProject(false);
+    } finally {
+      setSavingProject(false);
+    }
+  }
+
   return (
     <>
         <div className="flex h-16 items-center px-2">
           <Logo />
         </div>
-        <Button onClick={onNewNote} loading={busy} variant="soft" className="mx-1 text-sm">
+        <Button onClick={onNewNote} loading={busy} variant="soft" className="text-sm">
           {!busy && <IconPlus className="size-4" />}
           New note
         </Button>
         {error && (
-          <Notice className="mx-1 mt-3 text-xs" actions={[{ label: "Try again", onClick: onNewNote }]} onDismiss={onDismissError}>
+          <Notice className="mt-3 text-xs" actions={[{ label: "Try again", onClick: onNewNote }]} onDismiss={onDismissError}>
             {error}
           </Notice>
         )}
@@ -49,7 +69,34 @@ export function SidebarBody({ path, projects, projectId, username, onNewNote, bu
           <NavLink href="/models" on={path.startsWith("/models")}><IconCpu className="size-4" />Models</NavLink>
           <NavLink href="/map" on={path.startsWith("/map")}><IconMap className="size-4" />Research map</NavLink>
         </nav>
-        <p className="eyebrow mt-7 px-3 pb-2">Projects</p>
+        <div className="mt-7 flex items-center justify-between px-3 pb-2">
+          <p className="eyebrow">Projects</p>
+          {onCreateProject && (
+            <button
+              type="button"
+              aria-label="New project"
+              onClick={() => setAddingProject((v) => !v)}
+              className="grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-tint/60 hover:text-fg"
+            >
+              <IconPlus className="size-3.5" />
+            </button>
+          )}
+        </div>
+        {addingProject && onCreateProject && (
+          <form onSubmit={(e) => void submitProject(e)} className="mb-2 px-1">
+            <input
+              autoFocus
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && (setAddingProject(false), setProjectName(""))}
+              onBlur={() => !projectName.trim() && setAddingProject(false)}
+              placeholder="Project name"
+              aria-label="New project name"
+              disabled={savingProject}
+              className="h-9 w-full rounded-md border border-line bg-bg px-2.5 text-sm text-fg outline-none placeholder:text-faint focus:border-faint"
+            />
+          </form>
+        )}
         <nav aria-label="Projects" className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {projects.length ? (
             <div className="flex flex-col gap-0.5">
@@ -61,16 +108,18 @@ export function SidebarBody({ path, projects, projectId, username, onNewNote, bu
               ))}
             </div>
           ) : (
-            <p className="px-3 text-xs leading-relaxed text-faint">None yet. New project is on All notes.</p>
+            <p className="px-3 text-xs leading-relaxed text-faint">None yet.</p>
           )}
         </nav>
-        <Link href="/settings" aria-current={path.startsWith("/settings") ? "page" : undefined} className={cn("-mx-1 mb-2 flex items-center gap-3 rounded-xl border-t border-line px-3 py-3 text-xs leading-relaxed transition-colors hover:bg-tint/60", path.startsWith("/settings") && "bg-tint")}>
-          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full border border-line bg-raise font-display text-[15px] text-fg">{username.slice(0, 1).toUpperCase()}</span>
-          <span className="min-w-0">
-            <span className="block truncate text-[13px] text-fg">@{username}</span>
-            <span className="block text-muted">Settings and usage</span>
-          </span>
-        </Link>
+        <div className="mb-2 border-t border-line pt-2">
+          <Link href="/settings" aria-current={path.startsWith("/settings") ? "page" : undefined} className={cn("flex items-center gap-3 rounded-lg px-2.5 py-2 text-xs leading-relaxed transition-colors hover:bg-tint/60", path.startsWith("/settings") && "bg-tint")}>
+            <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full border border-line bg-raise font-display text-[15px] text-fg">{username.slice(0, 1).toUpperCase()}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-[13px] text-fg">@{username}</span>
+              <span className="block text-muted">Settings and usage</span>
+            </span>
+          </Link>
+        </div>
     </>
   );
 }

@@ -9,9 +9,9 @@ export const EDGE_STYLE: Record<EdgeKind, { stroke: string; width: number; dash?
   derived: { stroke: "var(--fg)", width: 1.5 },
 };
 
-/** Outcome as a dot: filled (successful), red (failed), hollow (unmarked). */
+/** Outcome as a dot: green (successful), red (failed), hollow (unmarked). */
 export function NodeMark({ mark, r }: { mark: Mark; r: number }) {
   if (mark === "failed") return <circle r={r} fill="var(--fail)" />;
-  if (mark === "success") return <circle r={r} fill="var(--fg)" />;
+  if (mark === "success") return <circle r={r} fill="var(--ok)" />;
   return <circle r={r - 0.75} fill="var(--bg)" stroke="var(--fg)" strokeWidth={1.5} />;
 }

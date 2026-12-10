@@ -101,6 +101,7 @@ export function NoteView({ id: routeId }: { id: string }) {
 function DeletedNote({ note, back }: { note: Note; back: React.ReactNode }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function act(f: () => Promise<void>, action: "restore" | "delete_note", then?: string) {
     setBusy(true);
@@ -121,13 +122,18 @@ function DeletedNote({ note, back }: { note: Note; back: React.ReactNode }) {
       <p className="mt-4 text-sm leading-relaxed text-muted">This note is in Recently Deleted ({daysLeftText(note.deleted_at!)}). Restore it to open and edit it again.</p>
       <div className="mt-6 flex flex-wrap items-center gap-4">
         <Button onClick={() => void act(() => restoreNote(note.id), "restore")} loading={busy}>Restore</Button>
-        <TextButton
-          onClick={() => window.confirm("Delete this note and its code for good? This can’t be undone.") && void act(() => deleteNotesForever([note.id]), "delete_note", "/deleted")}
-          disabled={busy}
-          className="!text-fail"
-        >
-          Delete now
-        </TextButton>
+        {confirmDelete ? (
+          <>
+            <TextButton onClick={() => void act(() => deleteNotesForever([note.id]), "delete_note", "/deleted")} disabled={busy} className="!text-fail">
+              Delete forever
+            </TextButton>
+            <TextButton onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</TextButton>
+          </>
+        ) : (
+          <TextButton onClick={() => setConfirmDelete(true)} disabled={busy} className="!text-fail">
+            Delete now
+          </TextButton>
+        )}
       </div>
       {error && <Notice className="mt-4" onDismiss={() => setError(null)}>{error}</Notice>}
     </Column>

@@ -55,6 +55,7 @@ export function Figures() {
         {shown.map((f) => {
           const note = notes.get(f.noteId);
           const url = data?.urls[f.path];
+          const meta = [note?.project_id && projectName.get(note.project_id), f.ranAt && listDate(f.ranAt)].filter(Boolean).join(" · ");
           return (
             <li key={f.key}>
               <FigureCard
@@ -62,7 +63,8 @@ export function Figures() {
                 src={url}
                 alt={f.seen ?? f.title ?? "Figure"}
                 title={f.title || (f.kind === "animation" ? "Animation" : "Figure")}
-                sub={`${displayTitle(note?.title ?? "")}${note?.project_id && projectName.get(note.project_id) ? ` · ${projectName.get(note.project_id)}` : ""}${f.ranAt ? ` · ${listDate(f.ranAt)}` : ""}`}
+                sub={displayTitle(note?.title ?? "")}
+                meta={meta || undefined}
               />
             </li>
           );

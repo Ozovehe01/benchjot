@@ -17,25 +17,21 @@ import { findDatasetsForAgent } from "@/lib/data/dataset-search";
 import { modelLab } from "@/lib/lab/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { aiUsedText } from "@/lib/ai/budget";
-import { agentSummary, hasChanges, keptChanges, runAgent, undoAgent, undoFromKept, type ActionDetail, type AgentAction, type AgentNote, type AgentPlan, type AgentState, type AgentUndo, type NoteProposal, type AgentCheckpoint } from "@/lib/ai/agent";
-import { useApplyProposal } from "./proposal-context";
+import { agentSummary, hasChanges, keptChanges, runAgent, undoAgent, undoFromKept, type AgentNote, type AgentPlan, type AgentState, type AgentUndo, type AgentCheckpoint } from "@/lib/ai/agent";
 import { dropRun, keepRun, keptRun, LEAVING } from "@/lib/ai/agent-resume";
-import { diffHunks, lineDiff } from "@/lib/ai/fix";
 import { ASSISTANT_HISTORY, ASSISTANT_LIMITS, ASSISTANT_SUGGESTIONS, followUps, headCut, assistantHistory, type AssistantAnswer, type LatestRun, type SavedTurn } from "@/lib/ai/assistant";
 import { useAiModel } from "@/lib/ai/model-choice";
 import { MODELS, WHAT } from "../account/ai-model";
-import { AI_MODEL_NAMES, type AiModel } from "@/config/app";
+import { AI_MODEL_NAMES } from "@/config/app";
 import { clearAssistant, deleteAssistantTurn, loadAssistantHistory, resaveAssistantTurn, saveAssistantTurn } from "@/lib/data";
-import { copyText } from "@/lib/ui/copy";
 import { cn } from "@/lib/ui/format";
 import { useKeyboardInset } from "@/lib/ui/use-keyboard-inset";
 import { canListen, useSpeech } from "@/lib/ui/use-speech";
 import { userMessage } from "@/lib/ui/user-message";
 import { isLanguageId } from "@/lib/code/languages";
 import { StaticCode } from "../code/static-code";
-import { Actions, ActivityList, Composer, CopyAction, duration, Finished, IconAction, ModelTrigger, Narration, PlanList, Reply, RoundButton, UserMessage, WorkingLine } from "./assistant-parts";
-import { IconCheck, IconChevron, IconCopy, IconMic, IconSend, IconStop, IconTrash, IconUndo, IconX, MoreMenu, Notice, Spinner } from "../ui";
-import { Markdown } from "../ui/markdown";
+import { Actions, ActivityList, Composer, CopyAction, Finished, IconAction, ModelTrigger, Narration, PlanList, Reply, RoundButton, UserMessage, WorkingLine } from "./assistant-parts";
+import { IconCheck, IconChevron, IconStop, IconTrash, IconX, MoreMenu, Notice } from "../ui";
 
 interface Props {
   noteId: string;
@@ -389,7 +385,7 @@ export function AssistantPanel({ noteId, open, onClose, latest, agentNote, stopC
           </RoundButton>
         </div>
       )}
-      <div hidden={!open} className={cn("fixed inset-0 z-40 sm:pointer-events-none sm:left-auto sm:w-[480px]", sheet.height < FULL && "pointer-events-none")}>
+      <div hidden={!open} className={cn("fixed inset-0 z-40 sm:pointer-events-none sm:left-auto sm:w-[clamp(340px,32vw,440px)]", sheet.height < FULL && "pointer-events-none")}>
         {/* On a phone the sheet covers the note; on a wider screen it sits beside it, so you watch it work. */}
         {/* Below full height the note stays fully usable above the sheet (read it, scroll it, watch the
             assistant work in it); at full height it's dimmed and a tap on it closes the sheet. */}
@@ -430,12 +426,12 @@ export function AssistantPanel({ noteId, open, onClose, latest, agentNote, stopC
 
           <div aria-live="polite" className="min-h-0 flex-1 overflow-y-auto px-4 [overscroll-behavior:contain]">
             {empty && (
-              <section aria-label="Start" className="flex min-h-full flex-col justify-end pb-6 pt-10">
+              <section aria-label="Start" className="flex min-h-full flex-col justify-center py-8">
                 <p className="text-[22px] font-medium leading-snug tracking-[-0.01em] text-fg">What should we do with this note?</p>
                 <p className="mt-2 text-sm leading-relaxed text-muted">Ask a question, or say what to do. Undo puts everything back.</p>
                 <div className="mt-6 flex flex-wrap gap-2">
                   {starters.map(({ label, request }) => (
-                    <button key={label} type="button" onClick={() => void send(request)} className="min-h-10 rounded-full border border-line px-4 text-left text-sm text-fg transition-colors hover:bg-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40">
+                    <button key={label} type="button" onClick={() => void send(request)} className="min-h-10 rounded-lg bg-raise px-3.5 text-left text-sm text-fg transition-colors hover:bg-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40">
                       {label}
                     </button>
                   ))}
@@ -469,7 +465,7 @@ export function AssistantPanel({ noteId, open, onClose, latest, agentNote, stopC
             {!empty && !working && recent.length > 0 && (
               <div aria-label="Follow up on your last run" className="-mx-4 mb-2 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
                 {recent.map((f) => (
-                  <button key={f.label} type="button" onClick={() => void send(f.request)} className="min-h-9 shrink-0 rounded-full border border-line px-3.5 text-sm text-fg transition-colors hover:bg-tint">
+                  <button key={f.label} type="button" onClick={() => void send(f.request)} className="min-h-9 shrink-0 rounded-lg bg-raise px-3.5 text-sm text-fg transition-colors hover:bg-tint">
                     {f.label}
                   </button>
                 ))}

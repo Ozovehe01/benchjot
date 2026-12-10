@@ -12,6 +12,7 @@ import {
   Button,
   Column,
   FIELD,
+  IconChevron,
   IconCopy,
   IconDownload,
   IconPlay,
@@ -19,7 +20,6 @@ import {
   IconUpload,
   Notice,
   TextButton,
- 
   TopBar,
   Working,
 } from "../ui";
@@ -429,14 +429,17 @@ function FindModels({ onGot }: { onGot: () => void }) {
           <IconSearch aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Hugging Face" className={`${FIELD} pl-10`} enterKeyHint="search" />
         </label>
-        <select value={task} onChange={(e) => setTask(e.target.value)} aria-label="Task" className={`${FIELD} w-auto max-w-[38%] shrink-0 pr-8`}>
-          <option value="">Any task</option>
-          {MODEL_TASKS.map((t) => (
-            <option key={t} value={t}>
-              {taskName(t)}
-            </option>
-          ))}
-        </select>
+        <div className="relative max-w-[38%] shrink-0">
+          <select value={task} onChange={(e) => setTask(e.target.value)} aria-label="Task" className={`${FIELD} w-auto appearance-none pr-9`}>
+            <option value="">Any task</option>
+            {MODEL_TASKS.map((t) => (
+              <option key={t} value={t}>
+                {taskName(t)}
+              </option>
+            ))}
+          </select>
+          <IconChevron className="pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 rotate-90 text-faint" />
+        </div>
       </form>
       {busy && <Working label="Searching…" className="mt-4" />}
       {problem && <Notice className="mt-4">{problem}</Notice>}

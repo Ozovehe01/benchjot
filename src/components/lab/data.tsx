@@ -31,6 +31,7 @@ export function DataLibrary() {
   const [problem, setProblem] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const used = (data ?? []).reduce((n, f) => n + f.size, 0);
 
@@ -71,7 +72,7 @@ export function DataLibrary() {
 
       <section aria-label="Add data" className="mt-8 flex flex-col gap-3 sm:flex-row">
         <input ref={picker} type="file" multiple className="hidden" onChange={(e) => (upload(e.target.files), (e.target.value = ""))} />
-        <Button variant="neutral" onClick={() => picker.current?.click()} disabled={!!busy} className="shrink-0">
+        <Button variant="soft" onClick={() => picker.current?.click()} disabled={!!busy} className="shrink-0">
           <IconUpload className="size-4" /> Upload files
         </Button>
         <form
@@ -83,7 +84,7 @@ export function DataLibrary() {
           }}
         >
           <input type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Or paste a file’s https address" aria-label="File address" className={FIELD} />
-          <Button type="submit" variant="neutral" disabled={!url.trim() || !!busy} className="shrink-0">
+          <Button type="submit" variant="soft" disabled={!url.trim() || !!busy} className="shrink-0">
             Add
           </Button>
         </form>
@@ -120,19 +121,44 @@ export function DataLibrary() {
                     {f.updatedAt ? ` · ${listDate(f.updatedAt)}` : ""}
                   </span>
                 </span>
-                <button type="button" onClick={() => copy(f)} className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted transition-colors hover:bg-tint hover:text-fg" title={openLine(f.name)} aria-label={`Copy code that opens ${f.name}`}>
-                  <IconCopy className="size-3.5" />
-                  <span className={copied === f.name ? "" : "max-sm:sr-only"}>{copied === f.name ? "Copied" : "Copy code"}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Remove ${f.name}`}
-                  disabled={!!busy}
-                  onClick={() => window.confirm(`Remove ${f.name}? Cells that open it will say it’s missing.`) && void act("Removing…", () => removeDataset(f.name))}
-                  className="grid size-9 shrink-0 place-items-center rounded-lg text-faint transition-colors hover:bg-tint hover:text-fg"
-                >
-                  <IconTrash className="size-4" />
-                </button>
+                {confirmRemove === f.name ? (
+                  <span className="flex shrink-0 items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => {
+                        setConfirmRemove(null);
+                        void act("Removing…", () => removeDataset(f.name));
+                      }}
+                      className="rounded-md px-2.5 py-1.5 font-medium text-fail transition-colors hover:bg-tint"
+                    >
+                      Remove
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRemove(null)}
+                      className="rounded-md px-2 py-1.5 text-muted transition-colors hover:bg-tint hover:text-fg"
+                    >
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => copy(f)} className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted transition-colors hover:bg-tint hover:text-fg" title={openLine(f.name)} aria-label={`Copy code that opens ${f.name}`}>
+                      <IconCopy className="size-3.5" />
+                      <span className={copied === f.name ? "" : "max-sm:sr-only"}>{copied === f.name ? "Copied" : "Copy code"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${f.name}`}
+                      disabled={!!busy}
+                      onClick={() => setConfirmRemove(f.name)}
+                      className="grid size-9 shrink-0 place-items-center rounded-lg text-faint transition-colors hover:bg-tint hover:text-fg"
+                    >
+                      <IconTrash className="size-4" />
+                    </button>
+                  </>
+                )}
               </li>
             ))}
           </ul>

@@ -129,25 +129,40 @@ export function NoteList({ project }: { project?: Project }) {
     router.push(`/n/${note.id}`);
   }
 
-  const newProject = () => {
-    const name = window.prompt("Project name");
-    if (name?.trim()) void run(async () => void (await createProject(name)));
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const submitNewProject = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newProjectName.trim();
+    if (!name) return;
+    setCreatingProject(false);
+    setNewProjectName("");
+    void run(async () => void (await createProject(name)));
   };
 
-  const rename = () => {
-    const name = project && window.prompt("Rename project", project.name);
-    if (project && name?.trim() && name.trim() !== project.name) void run(async () => {
-      await renameProject(project.id, name);
-      router.refresh();
-    });
+  const submitRename = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = renameValue.trim();
+    setRenaming(false);
+    if (project && name && name !== project.name) {
+      void run(async () => {
+        await renameProject(project.id, name);
+        router.refresh();
+      });
+    }
   };
 
   const remove = () => {
-    if (project && window.confirm(`Delete “${project.name}”? Its notes stay, unfiled.`))
-      void run(async () => {
-        await deleteProject(project.id);
-        router.replace("/");
-      });
+    if (!project) return;
+    setConfirmDelete(false);
+    void run(async () => {
+      await deleteProject(project.id);
+      router.replace("/");
+    });
   };
 
   const showProjects = !project && !searching;
@@ -169,7 +184,22 @@ export function NoteList({ project }: { project?: Project }) {
       <header className="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 lg:mt-8">
         <div className="min-w-0">
           {project && <p className="eyebrow">Project</p>}
-          <h1 className="mt-2 truncate text-[34px] font-normal leading-none tracking-[-0.02em] lg:text-[40px]">{project ? project.name : "All notes"}</h1>
+          {project && renaming ? (
+            <form onSubmit={submitRename} className="mt-1 flex items-center gap-2">
+              <input
+                autoFocus
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && setRenaming(false)}
+                aria-label="Rename project"
+                className="min-w-0 rounded-lg border border-faint bg-transparent px-2.5 py-1 font-display text-[28px] leading-tight text-fg outline-none lg:text-[34px]"
+              />
+              <Button type="submit" size="sm" variant="soft">Save</Button>
+              <TextButton onClick={() => setRenaming(false)}>Cancel</TextButton>
+            </form>
+          ) : (
+            <h1 className="mt-2 truncate text-[34px] font-normal leading-none tracking-[-0.02em] lg:text-[40px]">{project ? project.name : "All notes"}</h1>
+          )}
           {count !== undefined && (
             <p className="mt-2.5 text-sm text-muted">
               {searching ? `${count} ${count === 1 ? "note matches" : "notes match"}` : project ? `${count} ${count === 1 ? "note" : "notes"}` : `${index?.length ?? count} ${(index?.length ?? count) === 1 ? "note" : "notes"} · ${projects?.length ?? 0} ${projects?.length === 1 ? "project" : "projects"}`}
@@ -177,11 +207,18 @@ export function NoteList({ project }: { project?: Project }) {
           )}
         </div>
         <div className="flex w-full items-center gap-3 sm:w-auto">
-          {project && (
-            <>
-              <TextButton onClick={rename}>Rename</TextButton>
-              <TextButton onClick={remove}>Delete</TextButton>
-            </>
+          {project && !renaming && (
+            confirmDelete ? (
+              <>
+                <TextButton onClick={remove} disabled={busy} className="!text-fail">Delete project</TextButton>
+                <TextButton onClick={() => setConfirmDelete(false)}>Cancel</TextButton>
+              </>
+            ) : (
+              <>
+                <TextButton onClick={() => (setRenameValue(project.name), setRenaming(true))}>Rename</TextButton>
+                <TextButton onClick={() => setConfirmDelete(true)}>Delete</TextButton>
+              </>
+            )
           )}
           <FilePicker label="Import" onFiles={newFromFiles} onError={setError} variant="soft" />
           {/* On a wide screen New note is in the sidebar; here only where there's no sidebar. */}
@@ -218,10 +255,11 @@ export function NoteList({ project }: { project?: Project }) {
         </Notice>
       )}
 
+      {/* Desktop already lists projects permanently in the sidebar; show the inline project grid where there's no sidebar. */}
       {showProjects && (
-        <section aria-label="Projects" className="mt-10">
+        <section aria-label="Projects" className="mt-10 lg:hidden">
           <h2 className="eyebrow">Projects</h2>
-          <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
             {projects?.map((p) => (
               <li key={p.id}>
                 <Link href={`/p/${p.id}`} className="group flex h-full items-center gap-3 rounded-xl bg-raise px-4 py-3.5 transition-colors hover:bg-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40">
@@ -235,10 +273,25 @@ export function NoteList({ project }: { project?: Project }) {
               </li>
             ))}
             <li>
-              <button type="button" onClick={newProject} disabled={busy} className="flex h-full min-h-12 w-full items-center gap-3 rounded-lg px-4 text-sm text-muted transition-colors hover:bg-tint/50 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40">
-                <IconPlus />
-                New project
-              </button>
+              {creatingProject ? (
+                <form onSubmit={submitNewProject} className="flex items-center gap-2">
+                  <input
+                    autoFocus
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                    onKeyDown={(e) => e.key === "Escape" && (setCreatingProject(false), setNewProjectName(""))}
+                    placeholder="Project name"
+                    aria-label="Project name"
+                    className="h-12 min-w-0 flex-1 rounded-lg border border-faint bg-transparent px-3 text-sm text-fg outline-none placeholder:text-faint"
+                  />
+                  <Button type="submit" size="sm" variant="soft" disabled={!newProjectName.trim() || busy}>Add</Button>
+                </form>
+              ) : (
+                <button type="button" onClick={() => setCreatingProject(true)} disabled={busy} className="flex h-full min-h-12 w-full items-center gap-3 rounded-lg px-4 text-sm text-muted transition-colors hover:bg-tint/50 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40">
+                  <IconPlus />
+                  New project
+                </button>
+              )}
             </li>
           </ul>
         </section>

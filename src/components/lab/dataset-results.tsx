@@ -4,7 +4,7 @@ import { cn } from "@/lib/ui/format";
 
 export function PlatformChip({ label, count, on, onClick }: { label: string; count: number; on: boolean; onClick?: () => void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={cn("shrink-0 rounded-full px-3 py-1.5 text-xs transition-colors", on ? "bg-fg text-bg" : "bg-tint text-muted hover:text-fg")}>
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn("shrink-0 rounded-md px-3 py-1.5 text-xs transition-colors", on ? "bg-line font-medium text-fg" : "bg-tint/60 text-muted hover:text-fg")}>
       {label} <span className="tabular-nums opacity-70">{count}</span>
     </button>
   );

@@ -5,12 +5,10 @@
 // page; pages then hide their own logo and links the sidebar has (`shell-hide`, globals.css).
 // A full-screen output page (/n/<id>/out/...) gets no sidebar.
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createNote, sweepLeftoverOutputs, useProjects } from "@/lib/data";
+import { createNote, createProject, sweepLeftoverOutputs, useProjects } from "@/lib/data";
 import { cn } from "@/lib/ui/format";
 import { userMessage } from "@/lib/ui/user-message";
-import { Button, IconDatabase, IconFolder, IconImage, IconMap, IconNote, IconPlus, Logo, Notice } from "../ui";
 import { UpdateBanner } from "./update-banner";
 import { UndoToast } from "./undo-toast";
 import { SidebarBody } from "./sidebar-body";
@@ -67,11 +65,20 @@ export function AppShell({ children, username }: { children: React.ReactNode; us
     }
   }
 
+  async function addProject(name: string) {
+    setError(null);
+    try {
+      await createProject(name);
+    } catch (e) {
+      setError(userMessage(e));
+    }
+  }
+
   return (
     <UsernameContext.Provider value={username}>
     <div data-shell className={cn("lg:pl-64", hasTabBar(path) && "has-tabs")}>
       <aside aria-label="Workspace" className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-shell px-3 lg:flex">
-        <SidebarBody path={path} projects={projects ?? []} projectId={projectId} username={username} onNewNote={() => void newNote()} busy={busy} error={error} onDismissError={() => setError(null)} />
+        <SidebarBody path={path} projects={projects ?? []} projectId={projectId} username={username} onNewNote={() => void newNote()} onCreateProject={addProject} busy={busy} error={error} onDismissError={() => setError(null)} />
       </aside>
       <UpdateBanner />
       {children}

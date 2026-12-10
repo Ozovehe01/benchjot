@@ -60,7 +60,7 @@ export function DatasetSearch({ onAdded }: { onAdded?: () => void }) {
           <IconSearch className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="iris, titanic, air quality, gene expression…" aria-label="Search datasets" className={`${FIELD} pl-10`} />
         </label>
-        <Button type="submit" variant="neutral" disabled={!query.trim() || state.phase === "searching"} className="shrink-0">
+        <Button type="submit" variant="soft" disabled={!query.trim() || state.phase === "searching"} className="shrink-0">
           Search
         </Button>
       </form>
@@ -172,7 +172,7 @@ function DatasetFiles({ dataset, onAdded }: { dataset: FoundDataset; onAdded?: (
                   ) : tooBig ? (
                     <span className="shrink-0 text-xs text-faint" title="Over the library's 50 MB a file: download it in a server cell instead">Server cell</span>
                   ) : (
-                    <Button size="sm" variant="neutral" disabled={adding !== null} loading={adding === f.url} onClick={() => void add(f)} className="shrink-0">
+                    <Button size="sm" variant="soft" disabled={adding !== null} loading={adding === f.url} onClick={() => void add(f)} className="shrink-0">
                       Add
                     </Button>
                   )}
