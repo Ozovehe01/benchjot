@@ -81,6 +81,12 @@ describe("connecting from the app", () => {
     const old = appTicket("u1", "hf", NONCE, Date.now() - 11 * 60_000);
     expect((await start(new Request(`${SITE}/api/connect/start?t=${encodeURIComponent(old)}`))).status).toBe(400);
     expect((await start(new Request(`${SITE}/api/connect/start?t=enc%3Av1%3Aforged.x`))).status).toBe(400);
+    // Plaintext JSON without a server seal must be refused even though secret-box.open keeps legacy plaintext for DB rows.
+    const rawTicket = JSON.stringify({ u: "u1", p: "hf", n: NONCE, x: Date.now() + 60_000 });
+    expect((await start(new Request(`${SITE}/api/connect/start?t=${encodeURIComponent(rawTicket)}`))).status).toBe(400);
+    const rawResult = JSON.stringify({ u: "u1", p: "hf", n: NONCE, x: Date.now() + 60_000, v: JSON.stringify({ a: "hf_forged_token" }) });
+    expect((await finish(post("/api/connect/finish", { r: rawResult }))).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("Hugging Face: the grant comes back sealed and is saved with its refresh token and username", async () => {

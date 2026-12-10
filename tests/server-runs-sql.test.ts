@@ -70,4 +70,23 @@ describe("server_runs", () => {
       expect(await one(tx, "public.complete_server_run($1, $2, $3)", [RUN, TOKEN, JSON.stringify({ outcome: "ok" })])).toBe(false);
     });
   });
+
+  it("enforces at most 3 active runs atomically, expiring overdue runs first", async () => {
+    await inTx(async (tx) => {
+      await as(tx, A);
+      // 1 active run already exists from inTx; inserting 2 more succeeds.
+      await tx.query("insert into public.server_runs (limit_sec, token_hash, meta) values (60, $1, '{}'), (60, $1, '{}')", [hash(TOKEN)]);
+      await tx.exec("savepoint s");
+      await expect(tx.query("insert into public.server_runs (limit_sec, token_hash, meta) values (60, $1, '{}')", [hash(TOKEN)])).rejects.toThrow(/At most 3 active server runs/);
+      await tx.exec("rollback to savepoint s");
+      // Another user is unaffected.
+      await as(tx, B);
+      await tx.query("insert into public.server_runs (limit_sec, token_hash, meta) values (60, $1, '{}')", [hash(TOKEN)]);
+      // Making one of A's runs overdue lets the trigger mark it failed and admit a new run.
+      await as(tx, A);
+      await tx.query("update public.server_runs set started_at = now() - interval '2 hours' where id = $1", [RUN]);
+      await tx.query("insert into public.server_runs (limit_sec, token_hash, meta) values (60, $1, '{}')", [hash(TOKEN)]);
+      expect((await tx.query<{ status: string }>("select status from public.server_runs where id = $1", [RUN])).rows[0]!.status).toBe("failed");
+    });
+  });
 });

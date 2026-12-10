@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let rpcs: string[] = [];
-const db = { rpc: async (name: string) => (rpcs.push(name), { data: name === "ai_check" ? { wait: 0, why: null } : null, error: null }) };
+const db = { rpc: async (name: string) => (rpcs.push(name), { data: name === "ai_claim" ? { wait: 0, why: null, claim: "c1" } : name === "ai_check" ? { wait: 0, why: null } : null, error: null }) };
 vi.mock("@/lib/server/session", () => ({
   apiError: (kind: string, status: number) => new Response(JSON.stringify({ code: kind }), { status }),
   jsonError: (status: number, error: string) => new Response(JSON.stringify({ error }), { status }),

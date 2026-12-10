@@ -200,6 +200,17 @@ describe("POST /api/runs", () => {
     const failed = ops.find((o) => kind(o) === "update" && (arg(o, "update")![0] as Record<string, unknown>).status === "failed")!;
     expect(arg(failed, "eq")).toEqual(["id", RUN_ID]);
   });
+
+  it("an atomic active-run trigger refusal (P0001) answers 429 and refunds a taken GPU run", async () => {
+    vi.stubEnv("RUN_REFUND_KEY", "server-key");
+    answer = (op) => (kind(op) === "insert" ? { data: null, error: { code: "P0001", message: "At most 3 active server runs allowed" } } : kind(op) === "select" ? { data: [], error: null } : { data: null, error: null });
+    const r = await json(await start(startReq("# gpu: T4\nprint(1)")));
+    expect(r.status).toBe(429);
+    expect(r.body!.error).toMatch(/3 server runs going/);
+    expect(rpc.mock.calls.map(([fn]) => fn)).toEqual(expect.arrayContaining(["run_take", "run_refund"]));
+    expect(startInBackground).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
 });
 
 describe("GET / DELETE /api/runs/[id]", () => {

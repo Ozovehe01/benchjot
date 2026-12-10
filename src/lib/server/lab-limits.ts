@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { waitText } from "@/lib/ui/user-message";
 import { apiError, jsonError, type Session } from "./session";
 
-export const LAB_LIMITS = { list: 60, download: 10, push: 20, get: 20 } as const;
+export const LAB_LIMITS = { list: 60, download: 10, push: 20, get: 20, fetch: 30 } as const;
 
 /** null when the caller may go on; else the answer to send (too many this hour, or the check failed). */
 export async function takeLab(session: Pick<Session, "db">, action: keyof typeof LAB_LIMITS): Promise<NextResponse | null> {
@@ -17,6 +17,6 @@ export async function takeLab(session: Pick<Session, "db">, action: keyof typeof
     return apiError("server", 503, "run_server");
   }
   if (wait <= 0) return null;
-  const what = action === "download" ? "downloads" : action === "push" ? "pushes" : action === "get" ? "gets" : "refreshes";
+  const what = action === "download" ? "downloads" : action === "push" ? "pushes" : action === "get" ? "gets" : action === "fetch" ? "fetches" : "refreshes";
   return jsonError(429, `Limit reached: ${perHour} ${what} an hour. Try again in ${waitText(wait)}.`, wait);
 }

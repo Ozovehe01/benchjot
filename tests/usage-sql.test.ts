@@ -91,7 +91,35 @@ describe("the AI allowance (ai_check, ai_spent)", () => {
   it("needs a signed-in user", async () => {
     await db.transaction(async (tx) => {
       await tx.exec("set local role anon");
+      await tx.exec("savepoint s");
       await expect(tx.query("select public.ai_check(50, 1000)")).rejects.toThrow(/permission denied/);
+      await tx.exec("rollback to savepoint s");
+      await expect(tx.query("select public.ai_claim(50, 1000, 3)")).rejects.toThrow(/permission denied/);
+      await tx.rollback();
+    });
+  });
+  it("ai_claim reserves in-flight slots so concurrent requests can't bypass daily or concurrency limits, and ai_release frees them", async () => {
+    await db.transaction(async (tx) => {
+      await users(tx);
+      const c1 = await as<{ wait: number; why: string | null; claim: string | null }>(tx, ME, "select public.ai_claim(5, 1000, 2) as r");
+      const c2 = await as<{ wait: number; why: string | null; claim: string | null }>(tx, ME, "select public.ai_claim(5, 1000, 2) as r");
+      expect(c1.wait).toBe(0);
+      expect(c1.claim).toBeTruthy();
+      expect(c2.wait).toBe(0);
+      expect(c2.claim).toBeTruthy();
+      // 3rd concurrent claim is blocked until one finishes.
+      const c3 = await as<{ wait: number; why: string | null; claim: string | null }>(tx, ME, "select public.ai_claim(5, 1000, 2) as r");
+      expect(c3).toEqual({ wait: 5, why: "concurrent", claim: null });
+      // Another user is unaffected.
+      expect((await as<{ wait: number }>(tx, YOU, "select public.ai_claim(5, 1000, 2) as r")).wait).toBe(0);
+      // Releasing frees a slot.
+      await as(tx, ME, "select public.ai_release($1::uuid) as r", [c1.claim]);
+      const c4 = await as<{ wait: number; claim: string | null }>(tx, ME, "select public.ai_claim(5, 1000, 2) as r");
+      expect(c4.wait).toBe(0);
+      expect(c4.claim).toBeTruthy();
+      // Daily cap includes in-flight claims: 2 in-flight + 0 completed hits per_day = 2.
+      const overDay = await as<{ wait: number; why: string | null; claim: string | null }>(tx, ME, "select public.ai_claim(2, 1000, 5) as r");
+      expect(overDay).toEqual({ wait: 5, why: "concurrent", claim: null });
       await tx.rollback();
     });
   });

@@ -13,7 +13,7 @@
 //
 // So a ticket or a result is useless to anyone else: it opens only here, finishes only for the user
 // it names, and the app ignores a result it didn't ask for.
-import { open, seal } from "./secret-box";
+import { isSealed, open, seal } from "./secret-box";
 
 type Provider = "hf";
 export const PROVIDERS: readonly Provider[] = ["hf"];
@@ -35,7 +35,8 @@ export function appTicket(userId: string, provider: Provider, nonce: string, now
 }
 
 function read<T extends { x: number }>(sealed: string | null | undefined, now: number): T | null {
-  const plain = open(sealed ?? null);
+  if (!isSealed(sealed)) return null;
+  const plain = open(sealed);
   if (!plain || !plain.startsWith("{")) return null;
   try {
     const v = JSON.parse(plain) as T;

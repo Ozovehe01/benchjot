@@ -25,7 +25,14 @@ afterEach(() => {
 });
 
 function session(): Session {
-  return { db: { rpc: async (name: string, args: unknown) => (rpcs.push({ name, args }), { data: name === "ai_check" ? { wait, why: wait ? "day" : null } : null, error: null }) } } as unknown as Session;
+  return {
+    db: {
+      rpc: async (name: string, args: unknown) => (
+        rpcs.push({ name, args }),
+        { data: name === "ai_claim" ? { wait, why: wait ? "day" : null, claim: wait ? null : "claim-1" } : name === "ai_check" ? { wait, why: wait ? "day" : null } : null, error: null }
+      ),
+    },
+  } as unknown as Session;
 }
 
 const input = agentRequest.parse({ request: "run cell 1", language: "python", title: "T", note: "[Cell 1]\nprint(1)", steps: [] });
@@ -52,10 +59,11 @@ describe("the Assistant asks Claude with native tools", () => {
     expect(b.temperature).toBeUndefined();
     expect((b.system as { cache_control?: unknown }[])[0]!.cache_control).toEqual({ type: "ephemeral" });
     expect(b.fallbacks).toBe("default");
-    expect(rpcs.map((r) => r.name)).toEqual(["ai_check", "ai_spent"]);
-    expect(rpcs[0]!.args).toEqual({ per_day: AI.perDay, per_month: AI.creditsPerMonth });
+    expect(rpcs.map((r) => r.name)).toEqual(["ai_claim", "ai_spent", "ai_release"]);
+    expect(rpcs[0]!.args).toEqual({ per_day: AI.perDay, per_month: AI.creditsPerMonth, max_concurrent: 3 });
     // 10 input and 5 output tokens on Sonnet: (10 × $2 + 5 × $10) / 1M = $0.00007 = 0.007 credits.
     expect(rpcs[1]!.args).toEqual({ credits: 0.007 });
+    expect(rpcs[2]!.args).toEqual({ claim_id: "claim-1" });
   });
   it("finish comes back as the end, with its answer", async () => {
     globalThis.fetch = vi.fn(async () => message([{ type: "tool_use", id: "toolu_f", name: "finish", input: { answer: "It prints 1." } }])) as typeof fetch;
@@ -113,14 +121,14 @@ describe("the daily allowance", () => {
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "bad" } }), { status: 400 })) as typeof fetch;
     const res = await ask();
     expect(res.status).toBe(502);
-    expect(rpcs.map((r) => r.name)).toEqual(["ai_check"]);
+    expect(rpcs.map((r) => r.name)).toEqual(["ai_claim", "ai_release"]);
   });
   it("a refused key (401) says so plainly and isn't counted: the browser doesn't wait it out", async () => {
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }), { status: 401 })) as typeof fetch;
     const res = await ask();
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe(AI_REFUSED_KEY);
-    expect(rpcs.map((r) => r.name)).toEqual(["ai_check"]);
+    expect(rpcs.map((r) => r.name)).toEqual(["ai_claim", "ai_release"]);
   });
   it("without a key on the server it says so, and asks nothing", async () => {
     delete process.env.ANTHROPIC_API_KEY;

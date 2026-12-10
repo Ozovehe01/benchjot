@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cleanDataName, DATA_BUCKET, validDataName } from "@/lib/run/datasets-match";
 import { FetchRefused, fetchPublic, nameFromUrl } from "@/lib/server/fetch-public";
+import { takeLab } from "@/lib/server/lab-limits";
 import { apiError, jsonError, readBody, requireSession } from "@/lib/server/session";
 
 export const runtime = "nodejs";
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
   if (input instanceof NextResponse) return input;
   const storage = session.db.storage;
   if (!storage) return apiError("server", 503);
+  const limited = await takeLab(session, "fetch");
+  if (limited) return limited;
 
   let got: Awaited<ReturnType<typeof fetchPublic>>;
   try {

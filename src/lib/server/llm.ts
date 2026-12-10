@@ -66,27 +66,51 @@ function inWords(seconds: number): string {
   return mins >= 90 ? `about ${Math.round(mins / 60)} hours` : mins >= 60 ? "about an hour" : `${mins} minute${mins === 1 ? "" : "s"}`;
 }
 
+const AI_MAX_CONCURRENT = 3;
+
 /** The allowance that's used up, said plainly with when it comes back. */
-export function limitMessage(waitSeconds: number, why: "day" | "month" = "day"): string {
+export function limitMessage(waitSeconds: number, why: "day" | "month" | "concurrent" = "day"): string {
+  if (why === "concurrent") return "You already have a few AI requests going at once. Wait a moment and try again.";
   return why === "month"
     ? `You've used this month's ${AI.creditsPerMonth.toLocaleString("en")} AI credits. They renew in ${inWords(waitSeconds)}. Running cells yourself works as usual.`
     : `You've used today's ${AI.perDay} AI requests. The next one frees up in ${inWords(waitSeconds)}. Running cells yourself works as usual.`;
 }
 
+const isMissingRpc = (err: unknown) => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === "42883" || code === "PGRST202";
+};
+
 /**
- * Whether the caller may ask now: null when yes, else the response to send (a limit is used up, or
- * the check itself failed: then nothing is asked, so a database fault can't mean unlimited use).
+ * Whether the caller may ask now: reserves an in-flight lease (ai_claim) when `reserve` is true so
+ * concurrent requests can't race past the daily/monthly allowance. Falls back to ai_check only if
+ * ai_claim isn't deployed yet; any real DB fault fails closed.
  */
-async function allowance(session: Session): Promise<NextResponse | null> {
-  const r = await Promise.resolve(session.db.rpc("ai_check", { per_day: AI.perDay, per_month: AI.creditsPerMonth })).catch((e: unknown) => ({ data: null, error: e }));
+async function allowance(session: Session, reserve = true): Promise<{ blocked: NextResponse } | { claim: string | null }> {
+  let r = await Promise.resolve(
+    reserve
+      ? session.db.rpc("ai_claim", { per_day: AI.perDay, per_month: AI.creditsPerMonth, max_concurrent: AI_MAX_CONCURRENT })
+      : session.db.rpc("ai_check", { per_day: AI.perDay, per_month: AI.creditsPerMonth }),
+  ).catch((e: unknown) => ({ data: null, error: e }));
+  if (reserve && r.error && isMissingRpc(r.error)) {
+    r = await Promise.resolve(session.db.rpc("ai_check", { per_day: AI.perDay, per_month: AI.creditsPerMonth })).catch((e: unknown) => ({ data: null, error: e }));
+  }
   if (r.error || !r.data) {
     console.error("ai_check failed", r.error ?? "no answer");
-    return jsonError(503, ALLOWANCE_UNCHECKED);
+    return { blocked: jsonError(503, ALLOWANCE_UNCHECKED) };
   }
-  const d = r.data as { wait?: unknown; why?: unknown };
+  const d = r.data as { wait?: unknown; why?: unknown; claim?: unknown };
   const wait = typeof d.wait === "number" ? d.wait : 0;
-  return wait > 0 ? jsonError(429, limitMessage(wait, d.why === "month" ? "month" : "day"), wait) : null;
+  if (wait > 0) {
+    const why = d.why === "month" ? "month" : d.why === "concurrent" ? "concurrent" : "day";
+    return { blocked: jsonError(429, limitMessage(wait, why), wait) };
+  }
+  return { claim: typeof d.claim === "string" ? d.claim : null };
 }
+
+/** Releases an in-flight AI lease; best-effort (leases also auto-expire after 5 minutes). */
+const released = (session: Session, claim: string | null) =>
+  claim ? Promise.resolve(session.db.rpc("ai_release", { claim_id: claim })).catch(() => null) : Promise.resolve(null);
 
 /** What Claude charged for one answer, in credits (US cents), from its token counts. Haiku's price is five times as much past 100k input tokens. */
 export function creditsFor(model: AiModel, usage: Partial<Record<"input_tokens" | "output_tokens" | "cache_creation_input_tokens" | "cache_read_input_tokens", number | null>> & { server_tool_use?: { web_search_requests?: number | null } | null }): number {
@@ -335,8 +359,8 @@ function joinBatch(partial: string, more: string): string {
  */
 export async function askModel<T>(session: Session, model: AiModel, action: ErrorAction, chat: ChatMessage[] | ClaudeChat, read: (content: string) => T, style: ModelStyle = EXACT, long?: LongAnswers, native?: NativeTools<unknown>): Promise<NextResponse> {
   if (!claude()) return jsonError(503, NOT_SET_UP);
-  const limited = await allowance(session);
-  if (limited) return limited;
+  const gate = await allowance(session, !style.uncounted);
+  if ("blocked" in gate) return gate.blocked;
   const { system, messages: sent } = Array.isArray(chat) ? toClaude(chat) : chat;
   const messages = pairedMessages(sent);
   let spent = 0;
@@ -348,60 +372,64 @@ export async function askModel<T>(session: Session, model: AiModel, action: Erro
   let response: NextResponse | null = null;
   let ok = false;
   let cut: string | undefined;
-  for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-    if (attempt === 1 && left() < RETRY_MIN_MS) break;
-    let retry = false;
-    try {
-      const r = fromClaude(model, await ask(model, system, messages, style, left(), tools));
-      spent += r.credits;
-      // A long web search pauses the turn: it's sent back as it is, and Claude goes on where it stopped
-      // (one reply in the end: its text, calls and blocks joined).
-      for (let more = 0; r.stop === "pause_turn" && more < 3 && left() >= RETRY_MIN_MS; more++) {
-        const next = fromClaude(model, await ask(model, system, [...messages, { role: "assistant", content: r.turn }], style, left(), tools));
-        spent += next.credits;
-        Object.assign(r, { content: r.content + next.content, calls: [...r.calls, ...next.calls], turn: [...r.turn, ...next.turn], stop: next.stop });
-      }
-      // Kept for the next step only with its server-side calls answered (a paused one is sent back whole above).
-      r.turn = pairedTurn(r.turn);
-      if (r.stop === "refusal") {
-        response = jsonError(422, REFUSED);
-        break;
-      }
-      if (native) {
-        // Cut off at the length limit: its calls are incomplete, so none are made; the loop has it write less.
-        response = NextResponse.json(r.stop === "max_tokens" ? native.cut(r.content) : native.read(r.content, r.calls, r.turn));
-        ok = true;
-      } else if (r.stop === "max_tokens") {
-        response = apiError("too_large", 413, action);
-        cut = r.content;
-        break;
-      } else {
-        try {
-          response = NextResponse.json(read(r.content));
-          ok = true;
-        } catch (e) {
-          if (e instanceof FriendlyError) response = jsonError(422, e.message);
-          else {
-            console.error("llm answer unreadable", e);
-            response = apiError("server", 502, action);
-          }
-          retry = true;
+  try {
+    for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+      if (attempt === 1 && left() < RETRY_MIN_MS) break;
+      let retry = false;
+      try {
+        const r = fromClaude(model, await ask(model, system, messages, style, left(), tools));
+        spent += r.credits;
+        // A long web search pauses the turn: it's sent back as it is, and Claude goes on where it stopped
+        // (one reply in the end: its text, calls and blocks joined).
+        for (let more = 0; r.stop === "pause_turn" && more < 3 && left() >= RETRY_MIN_MS; more++) {
+          const next = fromClaude(model, await ask(model, system, [...messages, { role: "assistant", content: r.turn }], style, left(), tools));
+          spent += next.credits;
+          Object.assign(r, { content: r.content + next.content, calls: [...r.calls, ...next.calls], turn: [...r.turn, ...next.turn], stop: next.stop });
         }
+        // Kept for the next step only with its server-side calls answered (a paused one is sent back whole above).
+        r.turn = pairedTurn(r.turn);
+        if (r.stop === "refusal") {
+          response = jsonError(422, REFUSED);
+          break;
+        }
+        if (native) {
+          // Cut off at the length limit: its calls are incomplete, so none are made; the loop has it write less.
+          response = NextResponse.json(r.stop === "max_tokens" ? native.cut(r.content) : native.read(r.content, r.calls, r.turn));
+          ok = true;
+        } else if (r.stop === "max_tokens") {
+          response = apiError("too_large", 413, action);
+          cut = r.content;
+          break;
+        } else {
+          try {
+            response = NextResponse.json(read(r.content));
+            ok = true;
+          } catch (e) {
+            if (e instanceof FriendlyError) response = jsonError(422, e.message);
+            else {
+              console.error("llm answer unreadable", e);
+              response = apiError("server", 502, action);
+            }
+            retry = true;
+          }
+        }
+      } catch (e) {
+        console.error("llm request failed", e instanceof Anthropic.APIError ? `${e.status} ${e.name}${e instanceof Anthropic.BadRequestError ? `: ${requestFault(e)} | ${requestShape(messages)}` : ""}` : e);
+        response = failure(e, action);
+        retry = passing(e);
       }
-    } catch (e) {
-      console.error("llm request failed", e instanceof Anthropic.APIError ? `${e.status} ${e.name}${e instanceof Anthropic.BadRequestError ? `: ${requestFault(e)} | ${requestShape(messages)}` : ""}` : e);
-      response = failure(e, action);
-      retry = passing(e);
+      if (!retry) break;
     }
-    if (!retry) break;
+    if (!ok && long && cut !== undefined) {
+      const done = await finishLong(model, system, messages, read, style, long, cut, left);
+      spent += done.credits;
+      if (done.response) [response, ok] = [done.response, true];
+    }
+    if (ok && !style.uncounted) await counted(session, spent);
+    return response ?? apiError("server", 502, action);
+  } finally {
+    await released(session, gate.claim);
   }
-  if (!ok && long && cut !== undefined) {
-    const done = await finishLong(model, system, messages, read, style, long, cut, left);
-    spent += done.credits;
-    if (done.response) [response, ok] = [done.response, true];
-  }
-  if (ok && !style.uncounted) await counted(session, spent);
-  return response ?? apiError("server", 502, action);
 }
 
 /** Continues a cut-off reply batch by batch (LongAnswers), then salvages what didn't finish; null when nothing came of it. */
@@ -444,8 +472,8 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as co
  */
 export async function askVision<T>(session: Session, model: AiModel, system: string, prompt: string, pictures: readonly Picture[], read: (content: string) => T): Promise<NextResponse> {
   if (!claude()) return jsonError(503, NOT_SET_UP);
-  const limited = await allowance(session);
-  if (limited) return limited;
+  const gate = await allowance(session, true);
+  if ("blocked" in gate) return gate.blocked;
   const images: Block[] = pictures.flatMap((p) => {
     const m = /^data:([^;]+);base64,(.+)$/.exec(p.url);
     const type = IMAGE_TYPES.find((t) => t === m?.[1]);
@@ -453,21 +481,25 @@ export async function askVision<T>(session: Session, model: AiModel, system: str
   });
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: [{ type: "text", text: prompt }, ...images] }];
   let spent = 0;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const r = fromClaude(model, await ask(model, system, messages, { effort: "low", maxTokens: 2_000 }, 60_000));
-      spent += r.credits;
-      if (r.stop === "refusal") return jsonError(422, REFUSED);
-      if (!r.content.trim()) {
-        if (attempt === 0) continue;
-        return apiError("server", 502, "agent");
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = fromClaude(model, await ask(model, system, messages, { effort: "low", maxTokens: 2_000 }, 60_000));
+        spent += r.credits;
+        if (r.stop === "refusal") return jsonError(422, REFUSED);
+        if (!r.content.trim()) {
+          if (attempt === 0) continue;
+          return apiError("server", 502, "agent");
+        }
+        await counted(session, spent);
+        return NextResponse.json(read(r.content));
+      } catch (e) {
+        console.error("seer request failed", e instanceof Anthropic.APIError ? `${e.status} ${e.name}` : e);
+        if (passing(e) && attempt === 0) continue;
+        return failure(e, "agent");
       }
-      await counted(session, spent);
-      return NextResponse.json(read(r.content));
-    } catch (e) {
-      console.error("seer request failed", e instanceof Anthropic.APIError ? `${e.status} ${e.name}` : e);
-      if (passing(e) && attempt === 0) continue;
-      return failure(e, "agent");
     }
+  } finally {
+    await released(session, gate.claim);
   }
 }

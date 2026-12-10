@@ -46,6 +46,9 @@ export async function POST(request: Request) {
     .single();
   if (inserted.error || !inserted.data) {
     await refundGpuRun(run.session, run.directives);
+    if ((inserted.error as { code?: string } | null)?.code === "P0001") {
+      return jsonError(429, `You have ${max} server runs going (at most ${max}). Wait for one to finish, or stop one.`);
+    }
     console.error("server_runs insert failed", inserted.error);
     return apiError("server", 503, "run_server");
   }
