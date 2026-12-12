@@ -2,7 +2,7 @@
 // {"tool": "edit_cell", …} JSON (the edit never made), its step notes in the answer, "Done in the
 // note" written twice, an animation shown with IPython's display, and Undo that could stick.
 import { describe, expect, it } from "vitest";
-import { retryWait, AGENT_PATIENCE, GRAPH_RULE, loopGuard, runReport, AGENT_TOOLS, NO_CALL_RESULT, cutNativeReply, readNativeReply, unfinishedCells, DEVICE_PYTHON, runPlace, serverOnlyImports, LIBRARIES, OUTPUT_RULE, WHERE_RULE, libraryGuide, agentMessages, agentRequest, agentRules, agentSummary, makeCall, parseAgentReply, runAgent, splitLeakedCalls, splitSummary, undoAgent, undoFromKept, type AgentCell, type AgentNote, type AgentReply, type AgentUndo } from "@/lib/ai/agent";
+import { retryWait, AGENT_PATIENCE, GRAPH_RULE, loopGuard, runReport, timeoutAdvice, timeoutLine, withTimeoutLine, safeLimitMinutes, MAX_RUN_MINUTES, AGENT_TOOLS, NO_CALL_RESULT, cutNativeReply, readNativeReply, unfinishedCells, DEVICE_PYTHON, runPlace, serverOnlyImports, LIBRARIES, OUTPUT_RULE, WHERE_RULE, libraryGuide, agentMessages, agentRequest, agentRules, agentSummary, makeCall, parseAgentReply, runAgent, splitLeakedCalls, splitSummary, undoAgent, undoFromKept, type AgentCell, type AgentNote, type AgentReply, type AgentUndo } from "@/lib/ai/agent";
 import { endPosition } from "@/lib/notes/positions";
 import { AGENT_STYLE } from "@/config/app";
 import { noteGraph, noteParts, shownLabel } from "@/lib/ai/assistant";
@@ -475,5 +475,43 @@ describe("the Assistant never spins forever", () => {
     const waits = Array.from({ length: AGENT_PATIENCE.maxTries + 2 }, (_, i) => retryWait(e, i, 0));
     expect(waits.slice(0, AGENT_PATIENCE.maxTries - 1).every((w) => typeof w === "number" && w > 0)).toBe(true);
     expect(waits.slice(AGENT_PATIENCE.maxTries - 1).every((w) => w === null)).toBe(true);
+  });
+});
+
+describe("the agent knows its run's time limit", () => {
+  it("reads # timeout: in its units", () => {
+    expect(timeoutLine("# gpu: T4\n# timeout: 2h\nimport torch")).toBe(7200);
+    expect(timeoutLine("# timeout: 90m")).toBe(5400);
+    expect(timeoutLine("// timeout: 600")).toBe(600);
+    expect(timeoutLine("x = 1  # no limit here")).toBeNull();
+  });
+  it("tells a timed-out run the limit it hit and how to get through", () => {
+    expect(timeoutAdvice("# timeout: 30m\ntrain()")).toContain("the 30 min its # timeout: line asked for");
+    const d = timeoutAdvice("train()");
+    expect(d).toContain("1 hour for server Python");
+    expect(d).toContain("Don't run it again unchanged");
+  });
+  it("the agent's prediction sets a server run's limit, never too short", () => {
+    expect(safeLimitMinutes(20)).toBe(45); // twice it plus 5 for the server to start
+    expect(safeLimitMinutes(1)).toBe(10); // at least 10 minutes
+    expect(withTimeoutLine("import torch", 20)).toBe("# timeout: 45m\nimport torch");
+    expect(withTimeoutLine("int main(){}", 10, "c")).toBe("// timeout: 25m\nint main(){}");
+    expect(withTimeoutLine("# timeout: 3h\ntrain()", 20)).toBeNull(); // its own longer line stays
+    expect(withTimeoutLine("# gpu: T4\n# timeout: 10m\ntrain()", 20)).toBe("# gpu: T4\n# timeout: 45m\ntrain()"); // a short one is raised
+    expect(withTimeoutLine("x", 100_000)).toBe(`# timeout: ${MAX_RUN_MINUTES}m\nx`);
+    const call = parseAgentReply("python", JSON.stringify({ message: "", calls: [{ tool: "run_cell", cell: 1, where: "server", minutes: 12 }] }));
+    expect(call.calls[0]).toEqual({ tool: "run_cell", cell: 1, where: "server", minutes: 12 });
+  });
+  it("each run says how much of its limit it used", () => {
+    const cell = (ms: number) => ({ language: "python", content: "# timeout: 30m\ntrain()", note_before: "", note_after: "", last_run: { outcome: "ok", ms, stdout: "done", stderr: "", error_line: null, outputs: null, at: "", hash: "" } }) as never;
+    expect(runReport(1, cell(9 * 60_000))).toContain("It used 30% of its 30 min limit.");
+    expect(runReport(1, cell(25 * 60_000))).toContain("close to it, so give a run of this size more room next time");
+    expect(runReport(1, cell(25 * 60_000))).toContain('a "Run time:" line');
+    expect(runReport(1, cell(60_000))).not.toContain("Run time:");
+  });
+  it("the rules ask for an estimate before long runs and give every limit", () => {
+    expect(WHERE_RULE).toContain("you set each run's time limit, from your own prediction");
+    expect(WHERE_RULE).toContain("stop at 4 minutes");
+    expect(WHERE_RULE).not.toMatch(/6 hours/);
   });
 });

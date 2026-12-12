@@ -47,8 +47,8 @@ describe("parseDirectives", () => {
     expect(() => parseDirectives("python", "# pip: numpy; rm -rf /")).toThrow(DirectiveError);
     expect(() => parseDirectives("python", "# pip: $(whoami)")).toThrow(DirectiveError);
     expect(() => parseDirectives("python", "# gpu: H9000")).toThrow(DirectiveError);
-    expect(() => parseDirectives("python", "# timeout: 6.5h")).toThrow(DirectiveError);
-    expect(() => parseDirectives("python", "# timeout: 21601")).toThrow(DirectiveError);
+    expect(() => parseDirectives("python", "# timeout: 24h")).toThrow(DirectiveError); // past the machine's day
+    expect(() => parseDirectives("python", "# timeout: 86101")).toThrow(DirectiveError);
     expect(() => parseDirectives("python", "# timeout: soon")).toThrow(DirectiveError);
     expect(() => parseDirectives("r", "# pip: numpy")).toThrow(DirectiveError);
   });
@@ -307,10 +307,13 @@ describe("the lab self-test (scripts/lab-selftest.mjs)", () => {
 });
 
 describe("long runs (the Advanced Lab)", () => {
-  it("# timeout: takes seconds, minutes or hours, up to 6 hours", async () => {
+  it("# timeout: takes seconds, minutes or hours, as long as the work needs (up to the machine's day)", async () => {
     const { timeoutSeconds } = await import("@/lib/run/server-languages");
     expect(["600", "600s", "90m", "1.5h", "6h", "6 hours"].map(timeoutSeconds)).toEqual([600, 600, 5400, 5400, 21600, 21600]);
     expect(parseDirectives("python", "# timeout: 6h\nprint(1)").timeoutSec).toBe(21600);
+    expect(parseDirectives("python", "# timeout: 18h\nprint(1)").timeoutSec).toBe(18 * 3600);
+    expect(parseDirectives("python", "# timeout: 1435m\nprint(1)").timeoutSec).toBe(1435 * 60);
+    expect(() => parseDirectives("python", "# timeout: 24h\nprint(1)")).toThrow(/23 h 55 min/);
   });
   it("a GPU run counts one daily GPU run per hour it may take", async () => {
     const { gpuUnits } = await import("@/lib/run/server-languages");

@@ -35,6 +35,8 @@ const code = z.string().max(AGENT_LIMITS.maxCodeChars);
 const noteText = z.string().max(AGENT_LIMITS.maxCodeChars);
 /** Where run_cell runs a cell: on this device (the browser, or the phone), or on Benchjot's server. Anything else reads as left out. */
 const runWhere = z.enum(["device", "server"]).optional().catch(undefined);
+/** The agent's estimate of a run's time, in minutes (run_cell "minutes"): it sets a server run's limit. Anything else reads as left out. */
+const runMinutes = z.number().positive().max(24 * 60).optional().catch(undefined);
 export type RunWhere = "device" | "server";
 
 /** One tool call. Cells are numbered from 1 in the note's order, as the note shows them ("[Cell 3]"). */
@@ -67,7 +69,7 @@ const agentCall = z.discriminatedUnion("tool", [
   ...modelCalls,
   z.object({ tool: z.literal("add_cell"), language: z.string().max(40), code }),
   z.object({ tool: z.literal("edit_cell"), cell: cellNumber, code }),
-  z.object({ tool: z.literal("run_cell"), cell: cellNumber, where: runWhere }),
+  z.object({ tool: z.literal("run_cell"), cell: cellNumber, where: runWhere, minutes: runMinutes }),
   z.object({ tool: z.literal("delete_cell"), cell: cellNumber }),
   z.object({ tool: z.literal("write_note"), after: z.string().max(400).default(""), text: noteText }),
   z.object({ tool: z.literal("replace_note"), find: z.string().min(1).max(AGENT_LIMITS.maxCodeChars), replace: noteText.default("") }),
@@ -89,7 +91,7 @@ const agentStep = z.object({
         ...modelCalls,
         z.object({ tool: z.literal("add_cell"), language: z.string().max(40), code: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
         z.object({ tool: z.literal("edit_cell"), cell: cellNumber, code: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
-        z.object({ tool: z.literal("run_cell"), cell: cellNumber, where: runWhere }),
+        z.object({ tool: z.literal("run_cell"), cell: cellNumber, where: runWhere, minutes: runMinutes }),
         z.object({ tool: z.literal("delete_cell"), cell: cellNumber }),
         z.object({ tool: z.literal("write_note"), after: z.string().max(400), text: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
         z.object({ tool: z.literal("replace_note"), find: z.string().max(AGENT_LIMITS.maxHistoryCodeChars), replace: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
@@ -208,7 +210,7 @@ export const WEB_RULE =
 
 /** Where a cell runs, as the agent chooses it (run_cell "where"). */
 export const WHERE_RULE =
-  "Where a cell runs: on the device (the user's browser, or their phone in the Android app) or on Benchjot's server. The device is the default: free, starts at once, no time limit. It has Python with numpy, pandas, scipy, scikit-learn, matplotlib, seaborn, Pillow, Plotly, Altair and Bokeh. Set \"where\": \"server\" when the cell needs any other library (PyTorch, TensorFlow, JAX, XGBoost, transformers, statsmodels and the rest of the lists below), a GPU, or is heavy work a phone or laptop would take many minutes over (training on a large dataset, a big simulation, a long parameter sweep). R, Julia, Octave, C, C++ and Fortran go to the server by themselves. The server has a GPU when the code uses one (10 GPU runs a day; # gpu: T4, L4, A10G, A100, L40S, A100-80GB or H100 picks one), and a Python run there lasts up to an hour, or up to 6 hours with a # timeout: 6h line (a GPU run counts one of the 10 per hour it may take, so only ask for the time the work needs). Anything a server cell writes under /lab (os.environ[\"BJ_LAB\"]) is the user's lab storage and is kept for later runs: save trained models, adapters and checkpoints there (trainer output_dir under /lab, save_pretrained to /lab/models/<name>), and load them from there in later cells. For a long training run, save checkpoints to /lab and resume from the latest, since a GPU run can be interrupted; save_data() upload links last 2 hours, so long runs keep their files in /lab. Data too big for the Data library (over 50 MB a file, or past its 250 MB in all) goes in /lab too: a server cell downloads or builds it into /lab/data/<name> once, and later server cells read it from there (os.environ[\"BJ_LAB\"] + \"/data/<name>\"), with no size limit; small files that browser or phone cells need still go through save_data. Never send small, quick work to the server. If a device run fails with \"No module named …\", run it again with \"where\": \"server\".";
+  "Where a cell runs: on the device (the user's browser, or their phone in the Android app) or on Benchjot's server. The device is the default: free, starts at once, no time limit. It has Python with numpy, pandas, scipy, scikit-learn, matplotlib, seaborn, Pillow, Plotly, Altair and Bokeh. Set \"where\": \"server\" when the cell needs any other library (PyTorch, TensorFlow, JAX, XGBoost, transformers, statsmodels and the rest of the lists below), a GPU, or is heavy work a phone or laptop would take many minutes over (training on a large dataset, a big simulation, a long parameter sweep). R, Julia, Octave, C, C++ and Fortran go to the server by themselves. The server has a GPU when the code uses one (10 GPU runs a day; # gpu: T4, L4, A10G, A100, L40S, A100-80GB or H100 picks one), and a Python run there lasts as long as its # timeout: line says (an hour without one), up to nearly a day (a GPU run counts one of the 10 per hour it may take, so only ask for the time the work needs). Anything a server cell writes under /lab (os.environ[\"BJ_LAB\"]) is the user's lab storage and is kept for later runs: save trained models, adapters and checkpoints there (trainer output_dir under /lab, save_pretrained to /lab/models/<name>), and load them from there in later cells. For a long training run, save checkpoints to /lab and resume from the latest, since a GPU run can be interrupted; save_data() upload links last 2 hours, so long runs keep their files in /lab. Data too big for the Data library (over 50 MB a file, or past its 250 MB in all) goes in /lab too: a server cell downloads or builds it into /lab/data/<name> once, and later server cells read it from there (os.environ[\"BJ_LAB\"] + \"/data/<name>\"), with no size limit; small files that browser or phone cells need still go through save_data. Never send small, quick work to the server. If a device run fails with \"No module named …\", run it again with \"where\": \"server\". Time: you set each run's time limit, from your own prediction; there is no fixed one to fit. Before any run that may take more than a minute, predict its time: time a few steps or one epoch on a small slice first (or print the seconds per step early) and multiply out. Then give run_cell \"minutes\" with that prediction: the limit becomes twice it plus 5 minutes for the server to start, written into the cell (a shorter # timeout: line of yours is raised to it). Never set a limit too short: a run cut off near the end wastes all of it, while extra room costs nothing unless a GPU run crosses into another hour. When unsure, predict high. Each run's result says how much of its limit it used: use that to predict the next one. Say the prediction in your words. Without either, a server Python run stops after an hour. Its only ceiling is the server machine's: nearly a day. The device has no limit. R, Julia, Octave, C, C++ and Fortran on the server wait for their result, so they stop at 4 minutes: split longer work in those into steps. A GPU run counts one of the day's GPU runs for each hour of its limit, so predict honestly rather than ask for far more. Make long loops print progress with the time so far and the time left, and save checkpoints to /lab, so a run that runs out of time still shows how far it got and can resume. If the prediction is near a day, make the work fit (fewer epochs, a sample, a smaller model) or split it into runs that resume from the latest checkpoint.";
 
 /**
  * Which library to reach for, by kind of task, in each language: only what is installed (the
@@ -338,7 +340,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 export const AGENT_TOOLS = [
   tool("add_cell", "Adds a new code cell at the end of the note. Run it in the same reply.", { language: { type: "string", enum: ["python", "r", "julia", "c", "cpp", "fortran", "matlab"], description: "The cell's language" }, code: str("One whole program") }, ["language", "code"]),
   tool("edit_cell", "Replaces a cell's whole code. Run it again in the same reply.", { cell: num("The cell's number"), code: str("The cell's whole new code") }, ["cell", "code"]),
-  tool("run_cell", "Runs a cell; its output, figures, tables or error come back. The app runs it on the device or the server as its libraries need.", { cell: num("The cell's number"), where: { type: "string", enum: ["device", "server"], description: "Optional: server for heavy work" } }, ["cell"]),
+  tool("run_cell", "Runs a cell; its output, figures, tables or error come back. The app runs it on the device or the server as its libraries need.", { cell: num("The cell's number"), where: { type: "string", enum: ["device", "server"], description: "Optional: server for heavy work" }, minutes: num("Your prediction of how long the code takes to run, in minutes, from a timed trial or the last run's numbers. On the server it sets the run's time limit: twice it plus 5 minutes, written into the cell as # timeout: (a shorter line is raised). Give it for any server run that may take over a minute.") }, ["cell"]),
   tool("delete_cell", "Deletes a cell you added for this request.", { cell: num("The cell's number") }, ["cell"]),
   tool("write_note", "Adds Markdown to the note's text under a line of it.", { after: str("A line of the note's text, copied exactly (such as a heading), or empty for the end"), text: str("The Markdown to add") }, ["after", "text"]),
   tool("replace_note", "Changes or removes part of the note's text.", { find: str("Text that appears exactly once in the note's text"), replace: str("The new text; empty to delete it") }, ["find", "replace"]),
@@ -550,7 +552,7 @@ function buildReply(language: string, said: string, rawCalls: readonly unknown[]
       if (c.data.text.trim()) calls.push({ ...c.data, text: c.data.text.replace(/\r\n/g, "\n").trim() });
     } else if (c.data.tool === "replace_note") {
       calls.push({ ...c.data, find: c.data.find.replace(/\r\n/g, "\n"), replace: c.data.replace.replace(/\r\n/g, "\n") });
-    } else if (c.data.tool === "run_cell") calls.push(c.data.where ? c.data : { tool: "run_cell", cell: c.data.cell });
+    } else if (c.data.tool === "run_cell") calls.push({ tool: "run_cell", cell: c.data.cell, ...(c.data.where ? { where: c.data.where } : {}), ...(c.data.minutes ? { minutes: c.data.minutes } : {}) });
     else calls.push(c.data);
     if (calls.length > before) ids.push(typeof id === "string" ? id : undefined);
   }
@@ -630,12 +632,54 @@ export function undoFromKept(c: AgentChanges): AgentUndo {
 
 export const hasChanges = (c: AgentChanges | undefined) => !!c && c.added.length + c.changed.length + c.note.length > 0;
 
+/** `# timeout:` (or `// timeout:`) in the code, in seconds: 600, 600s, 90m, 1.5h or 6h; null when none or unreadable. */
+export function timeoutLine(code: string): number | null {
+  const m = /^\s*(?:#|\/\/|--|%|!)\s*timeout\s*:\s*(\d+(?:\.\d+)?)\s*(s|sec|m|min|h|hr|hours?)?\s*$/im.exec(code);
+  if (!m) return null;
+  const unit = (m[2] ?? "s").toLowerCase();
+  return Math.round(Number(m[1]) * (unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1));
+}
+
+/** The time a server run needs before and around the code: the machine starting, packages, data arriving (minutes). */
+export const RUN_SETUP_MINUTES = 5;
+
+/** The limit a predicted run gets: twice the prediction plus the setup, at least 10 minutes, so it isn't cut short. */
+export function safeLimitMinutes(predicted: number): number {
+  return Math.min(MAX_RUN_MINUTES, Math.max(10, Math.ceil(predicted * 2 + RUN_SETUP_MINUTES)));
+}
+
+/**
+ * The cell with a limit from the agent's prediction (safeLimitMinutes), or null when it needs no change:
+ * a # timeout: line already at least that long stays; a shorter one is raised, never lowered.
+ */
+export function withTimeoutLine(code: string, minutes: number, language = "python"): string | null {
+  const safe = safeLimitMinutes(minutes);
+  const own = timeoutLine(code);
+  if (own !== null && own >= safe * 60) return null;
+  const mark = (isLanguageId(language) ? languageConfig(language).comment : null) ?? "#";
+  const line = `${mark} timeout: ${safe}m`;
+  const ownLine = /^[ \t]*(?:#|\/\/|--|%|!)[ \t]*timeout[ \t]*:.*$/im;
+  return ownLine.test(code) ? code.replace(ownLine, line) : `${line}\n${code}`;
+}
+/** The longest a run may be given: the most the server's machines run for (a day, less their start-up). */
+export const MAX_RUN_MINUTES = 23 * 60 + 55;
+
+/** 90 s, 30 min, 1.5 h. */
+const limitText = (sec: number) => (sec >= 3600 ? `${+(sec / 3600).toFixed(1)} h` : sec >= 60 ? `${+(sec / 60).toFixed(1)} min` : `${sec} s`);
+
+/** What a run that ran out of time tells the agent: the limit it hit, and how to get the work through. */
+export function timeoutAdvice(code: string): string {
+  const asked = timeoutLine(code);
+  const limit = asked ? `the ${limitText(asked)} its # timeout: line asked for` : "the default limit (it had no # timeout: line: 1 hour for server Python, 4 minutes for other server languages)";
+  return `It hit ${limit}. Don't run it again unchanged. From its output, work out the time per step (epoch, batch, iteration) and the steps it needs, then predict again from those real numbers and give run_cell \"minutes\" (the limit becomes twice it plus the setup; server Python allows nearly a day), or make the work fit: fewer epochs, a sample, a smaller model, or checkpoints in /lab and a run that resumes from the latest. Say your estimate.`;
+}
+
 /** A finished run, as the agent reads it back: how it ended and in how long, then its output, what it made and its error. */
 export function runReport(n: number, s: Pick<Cell, "language" | "content" | "last_run" | "note_before" | "note_after">): string {
   const run = s.last_run;
   if (!run) return `Cell ${n} ran, but its result wasn't saved, so there is nothing to read.`;
   const secs = run.ms >= 1000 ? `${(run.ms / 1000).toFixed(1)} s` : `${run.ms} ms`;
-  const head = { ok: `Cell ${n} ran without error in ${secs}.`, error: `Cell ${n} failed after ${secs}.`, timeout: `Cell ${n} ran out of time after ${secs}.`, stopped: `Cell ${n} was stopped after ${secs}.` }[run.outcome];
+  const head = { ok: `Cell ${n} ran without error in ${secs}.`, error: `Cell ${n} failed after ${secs}.`, timeout: `Cell ${n} ran out of time after ${secs}. ${timeoutAdvice(s.content)}`, stopped: `Cell ${n} was stopped after ${secs}.` }[run.outcome];
   const cell = assistantCells([s])[0]!;
   const room = AGENT_LIMITS.maxResultChars - head.length - 40;
   const parts = [head];
@@ -646,6 +690,14 @@ export function runReport(n: number, s: Pick<Cell, "language" | "content" | "las
   if (cell.tables.length) parts.push(cell.tables[0]!);
   if (cell.error.trim()) parts.push(tailBlock("Error", cell.error, Math.floor(room / 2)));
   if (run.outcome === "ok" && !cell.stdout.trim() && !cell.produced.length) parts.push("It printed nothing.");
+  // How much of its limit it used: what the next prediction is calibrated by.
+  const limit = timeoutLine(s.content);
+  if (run.outcome === "ok" && limit) {
+    const share = run.ms / 1000 / limit;
+    parts.push(`It used ${Math.round(share * 100)}% of its ${limitText(limit)} limit${share > 0.6 ? ": close to it, so give a run of this size more room next time" : ""}.`);
+  }
+  // Measured timings kept in the experiment's memory: the next prediction starts from them.
+  if (run.outcome === "ok" && run.ms > 120_000) parts.push('Keep its measured timing in memory (update_memory, a "Run time:" line) for the next prediction.');
   return headCut(parts.join("\n"), AGENT_LIMITS.maxResultChars);
 }
 
@@ -1475,6 +1527,12 @@ export async function makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo
       return { result: `Deleted cell ${call.cell}. The cells after it are numbered one lower now.`, action: { text: `Deleted cell ${call.cell}`, tone: "plain" } };
     }
     let where = runPlace(cell, call.where);
+    // The agent's own estimate sets a server run's limit: written into the cell, so the user sees it too.
+    const limited = where === "server" && call.minutes ? withTimeoutLine(cell.content, call.minutes, cell.language) : null;
+    if (limited) {
+      if (!undo.added.includes(cell.id) && !undo.changed.some((c) => c.id === cell.id)) undo.changed.push({ id: cell.id, code: cell.content });
+      await note.setCode(cell.id, limited);
+    }
     await note.run(cell.id, where);
     let after = (await note.read()).cells.find((c) => c.id === cell.id);
     // A library the device doesn't have: run again on the server by itself, without the model.

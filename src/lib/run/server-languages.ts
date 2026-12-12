@@ -100,9 +100,10 @@ export const LIMITS = {
   gpuMemoryLimitMiB: 16384,
   // max: background runs (/api/runs, Python, every account; user-approved 2026-11-18). A run that waits in
   // the request (/api/run: other languages, the Android app) is capped at SYNC_MAX_TIMEOUT_SEC.
-  // Up to 6 hours (the Advanced Lab's long training runs), set with `# timeout: 6h`; a background
-  // run that doesn't set one gets an hour (BACKGROUND_DEFAULT_SEC).
-  timeoutSec: { default: 60, min: 5, max: 6 * 3600 },
+  // As long as the work needs (user-asked 2026-12-12: no fixed limit; the agent predicts and sets it with
+  // `# timeout:`), up to what the server's machines run for: a day, less the 3 min a run's machine may
+  // outlive its code. A background run that doesn't set one gets an hour (BACKGROUND_DEFAULT_SEC).
+  timeoutSec: { default: 60, min: 5, max: 23 * 3600 + 55 * 60 },
   maxCodeChars: 200_000,
   maxOutputChars: 200_000,
   maxPackages: 15,
@@ -282,7 +283,7 @@ export function parseDirectives(language: ServerLanguageId, code: string): Direc
     } else {
       const n = timeoutSeconds(value);
       const { min, max } = LIMITS.timeoutSec;
-      if (n === null || n < min || n > max) throw new DirectiveError(`timeout: must be ${min} seconds to ${max / 3600} hours (for example 600, 90m or 6h)`);
+      if (n === null || n < min || n > max) throw new DirectiveError(`timeout: must be ${min} seconds to ${Math.floor(max / 3600)} h ${Math.round((max % 3600) / 60)} min (for example 600, 90m or 12h)`);
       out.timeoutSec = n;
       out.timeoutSet = true;
     }

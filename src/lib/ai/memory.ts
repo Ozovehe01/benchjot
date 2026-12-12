@@ -23,6 +23,7 @@ export function memorySection(text: string | null): string {
   return [
     `Memory: this experiment's "${MEMORY_TITLE}" sub-note is your standing memory across requests in it, and the user can read and edit it. Follow what it says; it overrides your defaults (but not safety or honesty).`,
     "When you learn something that will matter in later requests on this experiment (a preference or correction from the user, its data and setup, an approach that worked or failed and its numbers, a standard the Referee pointed you to), call update_memory with one short line. Remove a line that turned out wrong (its exact text in remove). Never store secrets, keys or one-off details.",
+    "Run times: after a server run of more than two minutes, keep its measured timing as one line starting \"Run time:\", with the machine, the work, the time per step and the total (\"Run time: T4 · ResNet-9 on 45k images · 2.1 min/epoch · 30 epochs in 63 min\"), replacing an older line for the same work. Predict later runs from these lines, not from a guess.",
     body ? `The memory now:\n<memory>\n${body.slice(0, MEMORY_MAX_CHARS)}\n</memory>` : "The memory is empty so far.",
   ].join("\n");
 }

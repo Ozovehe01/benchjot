@@ -24,8 +24,8 @@ export default function FreePage() {
         <Folder icon={IconGlobe} title="Runs in your browser" summary="Unlimited. Python and R, nothing to install.">
           <p>Python with NumPy, pandas, scikit-learn and matplotlib, and R with the tidyverse, run in your browser (or on your phone in the Android app).</p>
         </Folder>
-        <Folder icon={IconServer} title="Runs on the server" summary={`CPU unlimited; GPU ${GPU_RUNS.perDay} a day. Up to 6 hours a run.`}>
-          <p>Python, R, Julia, MATLAB, C, C++ and Fortran, with PyTorch, TensorFlow and any package. Up to an hour each by default, up to 6 hours with # timeout: 6h (a GPU run counts one of the day&apos;s GPU runs per hour), and up to 3 at once.</p>
+        <Folder icon={IconServer} title="Runs on the server" summary={`CPU unlimited; GPU ${GPU_RUNS.perDay} a day. As long as the work needs, up to a day a run.`}>
+          <p>Python, R, Julia, MATLAB, C, C++ and Fortran, with PyTorch, TensorFlow and any package. Up to an hour each by default, or as long as a # timeout: line asks, up to a day (the Assistant predicts and sets it; a GPU run counts one of the day&apos;s GPU runs per hour), and up to 3 at once.</p>
           <p>A GPU is chosen when the code needs one (a T4, or a bigger one for a large model): {GPU_RUNS.perDay} GPU runs a day. CPU runs aren&apos;t counted.</p>
         </Folder>
         <Folder icon={IconCpu} title="Models" summary="Search unlimited; lab work limited per hour.">
