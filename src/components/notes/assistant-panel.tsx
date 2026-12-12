@@ -122,6 +122,9 @@ export function AssistantPanel({ noteId, open, onClose, latest, agentNote, stopC
     setBody: (t) => note.current.setBody(t),
     data: { list: () => listDatasets(), save: (url, name) => addDatasetFromUrl(url, name), find: (q) => findDatasetsForAgent(q) },
     models: modelLab,
+    // Code checked before a Python run (ruff), and try_code's throwaway runs.
+    check: (code) => import("@/lib/run/ruff").then((m) => m.guardPython(code)),
+    scratch: (language, code, where, signal) => import("@/lib/run/scratch").then((m) => m.scratchRun(language, code, where, signal)),
   }).current;
   const speech = useSpeech((text) => void send(text, true));
   const listening = speech.state.state === "listening" ? speech.state : null;

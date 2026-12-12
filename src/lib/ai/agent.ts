@@ -71,6 +71,7 @@ const agentCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("add_cell"), language: z.string().max(40), code }),
   z.object({ tool: z.literal("edit_cell"), cell: cellNumber, code }),
   z.object({ tool: z.literal("run_cell"), cell: cellNumber, where: runWhere, minutes: runMinutes }),
+  z.object({ tool: z.literal("try_code"), language: z.string().max(40), code, where: runWhere }),
   z.object({ tool: z.literal("delete_cell"), cell: cellNumber }),
   z.object({ tool: z.literal("write_note"), after: z.string().max(400).default(""), text: noteText }),
   z.object({ tool: z.literal("replace_note"), find: z.string().min(1).max(AGENT_LIMITS.maxCodeChars), replace: noteText.default("") }),
@@ -93,6 +94,7 @@ const agentStep = z.object({
         z.object({ tool: z.literal("add_cell"), language: z.string().max(40), code: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
         z.object({ tool: z.literal("edit_cell"), cell: cellNumber, code: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
         z.object({ tool: z.literal("run_cell"), cell: cellNumber, where: runWhere, minutes: runMinutes }),
+        z.object({ tool: z.literal("try_code"), language: z.string().max(40), code: z.string().max(AGENT_LIMITS.maxHistoryCodeChars), where: runWhere }),
         z.object({ tool: z.literal("delete_cell"), cell: cellNumber }),
         z.object({ tool: z.literal("write_note"), after: z.string().max(400), text: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
         z.object({ tool: z.literal("replace_note"), find: z.string().max(AGENT_LIMITS.maxHistoryCodeChars), replace: z.string().max(AGENT_LIMITS.maxHistoryCodeChars) }),
@@ -238,7 +240,7 @@ export const LIBRARIES: Record<string, string> = {
     "- Data engineering: duckdb and polars for SQL and transforms, pyarrow, fastparquet and deltalake for Parquet and Delta tables (under /lab/data), sqlalchemy and sqlglot for SQL, pandera to validate tables, dask for out-of-core work, beautifulsoup4 and lxml to parse pages, boto3 and s3fs for public cloud buckets, orjson and jsonlines for JSON.",
     "- A language model from scratch: get a text corpus (find_datasets or Hugging Face datasets) into /lab/data, train a tokenizer and save it to /lab, tokenise once to a file in /lab/data, train a small GPT (PyTorch, or a transformers config with Trainer) on a GPU with a # timeout: line long enough, checkpoints to /lab and resume from the latest, report validation loss and perplexity, print generated samples, and save the model and tokenizer together to /lab/models/<name> so try_model, download_model and push_model work on it. Run a short smoke test (a few steps) before the long run.",
     "Prefer the simplest library that does the job well, and the device group when it is enough.",
-    `Versions on the server: ${serverVersions()}. These are newer than many examples you know, and their APIs changed (arguments renamed or removed, methods gone). Write for these versions; when unsure of an argument or method, check it first in a short run (inspect.signature, help, or dir) rather than guessing in a long one.`,
+    `Versions on the server: ${serverVersions()}. These are newer than many examples you know, and their APIs changed (arguments renamed or removed, methods gone). Write for these versions; when unsure of an argument or method, check the installed one first with try_code on the server (inspect.signature, help, or dir) rather than guessing in a long run.`,
   ].join("\n"),
   r: "Which R packages (installed on the server; in the browser they load when named): base R and stats for models and tests; tidyverse (dplyr, tidyr, readr, purrr) for data; ggplot2 for plots; data.table for big tables; MASS; lme4 for mixed models; survival; randomForest, caret, glmnet and e1071 (SVM) for machine learning; forecast for time series. Draw with ggplot2 and print() the plot.",
   julia: "Which Julia packages (installed): Plots for figures, DataFrames and CSV for data, Distributions and StatsBase for statistics; LinearAlgebra, Statistics and Random from the standard library. Other packages need Pkg.add first, which is slow: avoid it unless the user asks.",
@@ -310,7 +312,7 @@ export function agentRules(language: string): string {
     "Ask before you build. A clear, specific instruction (\"run cell 2\", \"fix this error\", \"plot loss against epochs\", \"add a cell that loads iris.csv\") is done straight away. New work the user only names or describes (build a prototype, design or start an experiment, try a new method, an analysis, a model, a simulation) is not started yet: think it through as their research partner and answer first, with finish and nothing changed in the note. Say what you understand the goal to be; propose a short plan (what you'd build, which data, the method and the baseline to compare with, how you'd tell whether it worked, and whether it needs the server or a GPU); question an assumption that looks weak or a simpler way to test the idea; and ask the two or three questions whose answers change the design. Then wait. Start only when the user says go (\"yes\", \"go ahead\", \"do it\", or answers your questions), and build what was agreed. Also ask first before deleting a cell, replacing the note's text, or a long or GPU run the user didn't ask for. When you truly can't tell what a short request wants, ask one short question.",
     "A question gets an answer: call finish with it. Be direct and specific, with the numbers from the note.",
     "For work that takes more than one step, call set_plan in your first reply with two to five short steps (a few words each; the user sees them as a checklist), and tick it as you go: each time a step is finished, call set_plan with the same steps and done = how many are finished, in the same reply as your other calls. The user watches that checklist to follow the work.",
-    "You act only through your tools: add_cell, edit_cell, run_cell, delete_cell, write_note, replace_note, find_notes, read_note, ask_note, propose_change, list_data, save_data, delete_data, find_datasets, find_models, list_models, get_model, try_model, download_model, push_model, ask_referee, update_memory, set_plan, finish, and web_search and web_fetch for the web. Cells are numbered from 1 as the note shows them. Never write a tool call, JSON or code meant for a cell in your text.",
+    "You act only through your tools: add_cell, edit_cell, run_cell, try_code, delete_cell, write_note, replace_note, find_notes, read_note, ask_note, propose_change, list_data, save_data, delete_data, find_datasets, find_models, list_models, get_model, try_model, download_model, push_model, ask_referee, update_memory, set_plan, finish, and web_search and web_fetch for the web. Cells are numbered from 1 as the note shows them. Never write a tool call, JSON or code meant for a cell in your text.",
     RUNTIME_RULE,
     WHERE_RULE,
     language === "python" ? OUTPUT_RULE : "",
@@ -322,6 +324,7 @@ export function agentRules(language: string): string {
     MLE_RULE,
     "In code, a line break inside a Python string is written \\\\n in the JSON (it must stay a backslash-n in the cell); never put a real line break inside a string.",
     `Code you write goes into the note and you run it: add the cell and run it in the same step, read what it gave in the next step, fix it until it works, and only then say it's done. Write complete programs in ${label} unless the user asks for another language. Add a new cell for new work; change an existing cell only when the request is about it, or to fix code you wrote.`,
+    "Look before you write: try_code runs throwaway code outside the note and shows its output. Use it to see the data (columns, types, sizes, a few rows), to read the real signature of a library call you're unsure of on the server, to time a few steps before a long run, or to test an idea, so the cells you add work the first time. Keep the note for the real work. Python cells are checked before they run: one that would fail at once (a syntax error, a name defined nowhere in it) comes back with the problem instead of running.",
     "After a run, read its output before going on. Don't run a cell again without changing it, unless asked. If the same error comes back twice, stop and say what's wrong.",
     libraryGuide(language),
     "Writing in the note's text: when asked to write, add or fill in something (a result, a summary, a method), use write_note under the line it belongs to, or replace_note to fill a placeholder or change what's there. Never add a second copy of something the note already has: change it instead. To take back text you wrote, use replace_note with an empty replace. Say in message what you changed and where. You never change cell notes or the outcome.",
@@ -346,6 +349,7 @@ export const AGENT_TOOLS = [
   tool("add_cell", "Adds a new code cell at the end of the note. Run it in the same reply.", { language: { type: "string", enum: ["python", "r", "julia", "c", "cpp", "fortran", "matlab"], description: "The cell's language" }, code: str("One whole program") }, ["language", "code"]),
   tool("edit_cell", "Replaces a cell's whole code. Run it again in the same reply.", { cell: num("The cell's number"), code: str("The cell's whole new code") }, ["cell", "code"]),
   tool("run_cell", "Runs a cell; its output, figures, tables or error come back. The app runs it on the device or the server as its libraries need.", { cell: num("The cell's number"), where: { type: "string", enum: ["device", "server"], description: "Optional: server for heavy work" }, minutes: num("Your prediction of how long the code takes to run, in minutes, from a timed trial or the last run's numbers. On the server it sets the run's time limit: twice it plus 5 minutes, written into the cell as # timeout: (a shorter line is raised). Give it for any server run that may take over a minute.") }, ["cell"]),
+  tool("try_code", "Runs throwaway code that isn't put in the note, like a terminal, and returns its output. Use it to look before you write a cell: a file's columns, types and size, a library's real signature and version on the server (inspect.signature, help, __version__), the time a few steps take, whether an idea works. A fresh process each time. On the device: free and instant, Python with numpy, pandas, scipy, scikit-learn and the Data library's files. On the server: every library, the user's /lab, up to 4 minutes, no GPU.", { language: { type: "string", enum: ["python", "r", "julia", "c", "cpp", "fortran", "matlab"], description: "The code's language" }, code: str("The code; print what you want to see"), where: { type: "string", enum: ["device", "server"], description: "device (the default for Python) or server" } }, ["language", "code"]),
   tool("delete_cell", "Deletes a cell you added for this request.", { cell: num("The cell's number") }, ["cell"]),
   tool("write_note", "Adds Markdown to the note's text under a line of it.", { after: str("A line of the note's text, copied exactly (such as a heading), or empty for the end"), text: str("The Markdown to add") }, ["after", "text"]),
   tool("replace_note", "Changes or removes part of the note's text.", { find: str("Text that appears exactly once in the note's text"), replace: str("The new text; empty to delete it") }, ["find", "replace"]),
@@ -551,6 +555,9 @@ function buildReply(language: string, said: string, rawCalls: readonly unknown[]
         continue;
       }
       calls.push({ tool: "add_cell", language: lang, code: tidy(c.data.code) });
+    } else if (c.data.tool === "try_code") {
+      const lang: LanguageId = isLanguageId(c.data.language) && c.data.language !== "text" ? c.data.language : isLanguageId(language) ? language : DEFAULT_LANGUAGE;
+      if (c.data.code.trim()) calls.push({ tool: "try_code", language: lang, code: tidy(c.data.code), ...(c.data.where ? { where: c.data.where } : {}) });
     } else if (c.data.tool === "edit_cell") {
       if (c.data.code.trim()) calls.push({ ...c.data, code: tidy(c.data.code) });
     } else if (c.data.tool === "write_note") {
@@ -694,7 +701,7 @@ export function runReport(n: number, s: Pick<Cell, "language" | "content" | "las
   if (run.logged && Object.keys(run.logged).length) parts.push(`Logged: ${Object.entries(run.logged).map(([k, v]) => `${k}=${v}`).join(", ")}.`);
   if (cell.tables.length) parts.push(cell.tables[0]!);
   if (cell.error.trim()) parts.push(tailBlock("Error", cell.error, Math.floor(room / 2)));
-  if (run.outcome === "error" && API_DRIFT.test(cell.error) && !/'(?:NoneType|list|dict|str|int|float|tuple|bool)' object has no attribute/.test(cell.error)) parts.push(`This looks like a library API that changed: the server has ${serverVersions()}. Check the real signature (inspect.signature or help) in a short run before fixing.`);
+  if (run.outcome === "error" && API_DRIFT.test(cell.error) && !/'(?:NoneType|list|dict|str|int|float|tuple|bool)' object has no attribute/.test(cell.error)) parts.push(`This looks like a library API that changed: the server has ${serverVersions()}. Check the real signature with try_code on the server (inspect.signature or help) before fixing.`);
   if (run.outcome === "ok" && !cell.stdout.trim() && !cell.produced.length) parts.push("It printed nothing.");
   // How much of its limit it used: what the next prediction is calibrated by.
   const limit = timeoutLine(s.content);
@@ -739,6 +746,23 @@ export interface AgentNote {
   data?: DataLibrary;
   /** The user's models (find_models, list_models, get_model, try_model, download_model, push_model); absent where they can't be reached. */
   models?: ModelLab;
+  /**
+   * The check before a Python run: problems that would make it fail at once (syntax errors, names
+   * no line defines), so a run isn't spent on them. Absent, or [] when it looks runnable.
+   */
+  check?(code: string): Promise<{ line: number; message: string }[]>;
+  /** try_code: runs throwaway code outside the note and gives back what it printed. Absent where it can't. */
+  scratch?(language: LanguageId, code: string, where: RunWhere, signal: AbortSignal): Promise<ScratchRun>;
+}
+
+/** What a try_code run gave. */
+type ScratchOutcome = "ok" | "error" | "timeout" | "stopped";
+export interface ScratchRun {
+  outcome: ScratchOutcome;
+  stdout: string;
+  stderr: string;
+  ms: number;
+  where: RunWhere;
 }
 
 /** The model lab, as the Models page uses it (the app's /api/lab routes). Each throws with text for the user. */
@@ -1265,6 +1289,7 @@ function doingText(call: AgentCall): string {
   if (call.tool === "add_cell") return `Writing a ${languageConfig(call.language).label} cell…`;
   if (call.tool === "edit_cell") return `Changing cell ${call.cell}…`;
   if (call.tool === "delete_cell") return `Deleting cell ${call.cell}…`;
+  if (call.tool === "try_code") return call.where === "server" ? "Trying code on the server…" : "Trying code…";
   if (call.tool === "write_note" || call.tool === "replace_note") return "Writing in the note…";
   return `Running cell ${call.cell}…`;
 }
@@ -1518,6 +1543,7 @@ export async function makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo
       return { result: `Added cell ${n} (${languageConfig(lang).label}).`, action: { text: `Added cell ${n} · ${languageConfig(lang).label}`, tone: "plain", cellId: id, detail: { kind: "code", language: lang, code: clip(call.code) } } };
     }
     if (call.tool === "write_note" || call.tool === "replace_note") return await noteCall(call, note, undo);
+    if (call.tool === "try_code") return await tryCode(call, note, signal);
     const cells = (await note.read()).cells;
     const cell = cells[call.cell - 1];
     if (!cell) return { result: `There is no cell ${call.cell}; the note has ${cells.length} code cell${cells.length === 1 ? "" : "s"}.`, action: { text: `No cell ${call.cell}`, tone: "fail" } };
@@ -1533,6 +1559,9 @@ export async function makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo
       return { result: `Deleted cell ${call.cell}. The cells after it are numbered one lower now.`, action: { text: `Deleted cell ${call.cell}`, tone: "plain" } };
     }
     let where = runPlace(cell, call.where);
+    // Checked before it runs: code that would fail at once (a syntax error, a name from another cell) isn't run.
+    const stop = await guardRun(note, cell.language, cell.content);
+    if (stop) return { result: `Cell ${call.cell} wasn't run: ${stop.text}`, action: { text: `Checked cell ${call.cell} · not run, ${stop.count} problem${stop.count === 1 ? "" : "s"}`, tone: "fail", cellId: cell.id, detail: { kind: "text", text: stop.text } } };
     // The agent's own estimate sets a server run's limit: written into the cell, so the user sees it too.
     const limited = where === "server" && call.minutes ? withTimeoutLine(cell.content, call.minutes, cell.language) : null;
     if (limited) {
@@ -1569,6 +1598,51 @@ export async function makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo
     // The reason goes on the step too: "Running cell 3 failed" alone told the user nothing.
     return { result: `That call failed: ${why}`, action: { text: `${doingText(call).replace(/…$/, "")} failed: ${shortLine(why)}`, tone: "fail", detail: { kind: "text", text: why } } };
   }
+}
+
+/**
+ * Code refused before a run, once: the same code asked for again runs anyway, so a check that is
+ * wrong (a name made by exec, say) never blocks the work.
+ */
+const guarded = new Set<string>();
+
+/** The pre-run check (SWE-agent's lint guardrail): the problems in plain words, or null to run it. */
+async function guardRun(note: AgentNote, language: string, code: string): Promise<{ text: string; count: number } | null> {
+  if (language !== "python" || !note.check || guarded.has(code)) return null;
+  const problems = await note.check(code).catch(() => []);
+  if (!problems.length) return null;
+  if (guarded.size > 200) guarded.clear();
+  guarded.add(code);
+  const lines = problems.map((p) => `line ${p.line}: ${p.message}`).join("; ");
+  const undefinedName = problems.some((p) => /^Undefined name/.test(p.message));
+  return {
+    count: problems.length,
+    text: `it would fail at once (${lines}).${undefinedName ? " Each cell is its own program in a fresh process: define, import or load the name in this code." : ""} Fix it and run again; if you're sure the check is wrong, run it again unchanged and it runs.`,
+  };
+}
+
+/** try_code: throwaway code run outside the note, its output read back; nothing in the note changes. */
+async function tryCode(call: Extract<AgentCall, { tool: "try_code" }>, note: AgentNote, signal: AbortSignal): Promise<{ result: string; action: AgentAction }> {
+  const lang = isLanguageId(call.language) ? call.language : DEFAULT_LANGUAGE;
+  const label = languageConfig(lang).label;
+  if (!note.scratch) return { result: "try_code can't run here; put the code in a cell and run it.", action: { text: "Couldn’t try code here", tone: "fail" } };
+  const where: RunWhere = lang === "python" || lang === "r" ? (call.where ?? "device") : "server";
+  const stop = await guardRun(note, lang, call.code);
+  if (stop) return { result: `That code wasn't run: ${stop.text}`, action: { text: "Checked the code · not run", tone: "fail", detail: { kind: "text", text: stop.text } } };
+  const run = await note.scratch(lang, call.code, where, signal);
+  const on = run.where === "server" ? " on the server" : "";
+  const head = { ok: `The ${label} code ran without error${on} in ${secs(run.ms)}.`, error: `The ${label} code failed${on} after ${secs(run.ms)}.`, timeout: `The ${label} code ran out of time${on} after ${secs(run.ms)}: try_code allows 4 minutes; put longer work in a cell.`, stopped: "The code was stopped." }[run.outcome];
+  const room = AGENT_LIMITS.maxResultChars - head.length - 40;
+  const parts = [head];
+  if (run.stdout.trim()) parts.push(tailBlock("Output", run.stdout, Math.floor(room * 0.6)));
+  if (run.stderr.trim()) parts.push(tailBlock(run.outcome === "ok" ? "Warnings" : "Error", run.stderr, Math.floor(room * 0.4)));
+  if (run.outcome === "ok" && !run.stdout.trim()) parts.push("It printed nothing: print what you want to see.");
+  if (run.outcome === "error" && API_DRIFT.test(run.stderr)) parts.push(`This looks like a library API that changed: the server has ${serverVersions()}. Check the real signature (inspect.signature or help) before fixing.`);
+  const result = headCut(parts.join("\n"), AGENT_LIMITS.maxResultChars);
+  const shown = `${call.code}\n\n${result.split("\n").slice(1).join("\n").trim() || head}`;
+  const errorLine = run.stderr.trim().split("\n").filter(Boolean).pop() ?? "";
+  const text = run.outcome === "ok" ? `Tried ${label} code${on} · ${secs(run.ms)}` : `Tried ${label} code${on} · ${run.outcome === "error" ? `failed${errorLine ? `: ${shortLine(errorLine)}` : ""}` : run.outcome === "timeout" ? "ran out of time" : "stopped"}`;
+  return { result, action: { text, tone: run.outcome === "ok" ? "ok" : "fail", detail: { kind: "output", text: clip(shown) } } };
 }
 
 /** write_note and replace_note: the note's text changed, with what Undo needs to take it back. */
