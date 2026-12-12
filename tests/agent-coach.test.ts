@@ -1,0 +1,95 @@
+// The Coach (lib/ai/coach.ts, run by POST /api/agent): serious work (it ran code) isn't finished until
+// a separate, strict reviewer accepts it; sent back, the agent goes on working with the review as its
+// finish call's result; after MAX_COACH_ROUNDS the work ends with the last grade shown.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = { rpc: async (name: string) => ({ data: name === "ai_claim" ? { wait: 0, why: null, claim: "c1" } : name === "ai_check" ? { wait: 0, why: null } : null, error: null }) };
+vi.mock("@/lib/server/session", () => ({
+  apiError: (kind: string, status: number) => new Response(JSON.stringify({ code: kind }), { status }),
+  jsonError: (status: number, error: string) => new Response(JSON.stringify({ error }), { status }),
+  requireSession: async () => ({ db }),
+  readBody: async (request: Request, parse: (v: unknown) => { success: boolean; data?: unknown }) => parse(await request.json()).data,
+}));
+import { POST } from "@/app/api/agent/route";
+import { COACH_HEAD, MAX_COACH_ROUNDS, coachDigest, coachRounds, isSerious, readCoach } from "@/lib/ai/coach";
+
+const realFetch = globalThis.fetch;
+const message = (content: unknown[]) =>
+  new Response(JSON.stringify({ id: "msg", type: "message", role: "assistant", model: "m", content, stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { "content-type": "application/json" } });
+let bodies: { system?: unknown; messages: { role: string; content: unknown }[]; tools?: { name: string }[] }[] = [];
+function replies(...turns: unknown[][]) {
+  let i = 0;
+  globalThis.fetch = vi.fn(async (_u: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init!.body)));
+    return message(turns[Math.min(i++, turns.length - 1)]!);
+  }) as typeof fetch;
+}
+const RAN = [
+  { role: "user", content: [{ type: "text", text: "Train a model" }] },
+  { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "run_cell", input: { cell: 1 } }] },
+];
+const post = (transcript: unknown[], results: unknown[] = [{ id: "toolu_1", text: "Ran cell 1: val loss 5.23, train 1.06" }]) =>
+  POST(new Request("https://x/api/agent", { method: "POST", body: JSON.stringify({ request: "Train a model", language: "python", title: "T", note: "", steps: [], live: true, transcript, results }) }));
+const FINISH = [{ type: "tool_use", id: "toolu_f", name: "finish", input: { answer: "Done: val loss 5.23. Next I'd try a char-level tokenizer." } }];
+const coach = (score: number, verdict: string) => [{ type: "text", text: JSON.stringify({ score, verdict, standard: "char-level ~1.5 val loss (nanoGPT)", problems: ["val loss 5.2 far from the standard"], next: ["train char-level"] }) }];
+
+beforeEach(() => {
+  process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+  bodies = [];
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+describe("the Coach", () => {
+  it("sends weak serious work back: the agent's finish is answered with the review and it keeps working", async () => {
+    replies(FINISH, coach(55, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
+    const reply = await (await post(RAN)).json();
+    expect(reply.finished).toBeFalsy();
+    expect(reply.calls).toMatchObject([{ tool: "edit_cell" }]);
+    expect(reply.message).toContain("**Coach · 55/100 · sent back.**");
+    // The Coach is a separate ask: its own rules and web search, and it sees the real outputs.
+    expect(JSON.stringify(bodies[1]!.system)).toContain("You are the Coach");
+    expect(bodies[1]!.tools!.map((t) => t.name)).toEqual(["web_search", "web_fetch"]);
+    expect(JSON.stringify(bodies[1]!.messages)).toContain("val loss 5.23, train 1.06");
+    // The agent got the review as its finish call's result, and the turns keep it for the next step.
+    const answer = bodies[2]!.messages.at(-1)!;
+    expect(JSON.stringify(answer)).toContain(`"tool_use_id":"toolu_f"`);
+    expect(JSON.stringify(answer)).toContain(COACH_HEAD);
+    expect(JSON.stringify(reply.turns)).toContain(COACH_HEAD);
+  });
+
+  it("accepts strong work: it finishes with the grade", async () => {
+    replies(FINISH, coach(91, "accept"));
+    const reply = await (await post(RAN)).json();
+    expect(reply.finished).toBe(true);
+    expect(reply.message).toContain("**Coach · 91/100 · accepted.**");
+  });
+
+  it("a score under the bar is never accepted, whatever the verdict says", () => {
+    expect(readCoach(JSON.stringify({ score: 70, verdict: "accept" }))!.verdict).toBe("revise");
+    expect(readCoach("not json")).toBeNull();
+  });
+
+  it("stops sending back after the last round, with the grade shown", async () => {
+    const earlier = Array.from({ length: MAX_COACH_ROUNDS }, (_, i) => [
+      { role: "assistant", content: [{ type: "tool_use", id: `toolu_f${i}`, name: "finish", input: { answer: "x" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_f${i}`, content: `${COACH_HEAD} ${i + 1}/${MAX_COACH_ROUNDS}: 50/100` }] },
+    ]).flat();
+    const transcript = [...RAN, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, ...earlier, { role: "assistant", content: [{ type: "tool_use", id: "toolu_9", name: "run_cell", input: { cell: 1 } }] }];
+    expect(coachRounds(transcript as never)).toBe(MAX_COACH_ROUNDS);
+    replies(FINISH, coach(60, "revise"));
+    const reply = await (await post(transcript, [{ id: "toolu_9", text: "Ran cell 1: val loss 4.9" }])).json();
+    expect(reply.finished).toBe(true);
+    expect(reply.message).toContain(`still short after ${MAX_COACH_ROUNDS} rounds`);
+  });
+
+  it("isn't asked about a plain answer (no code run)", async () => {
+    replies(FINISH);
+    const reply = await (await post([{ role: "user", content: [{ type: "text", text: "What is overfitting?" }] }], [])).json();
+    expect(reply.finished).toBe(true);
+    expect(bodies).toHaveLength(1);
+    expect(isSerious([{ role: "user", content: [{ type: "text", text: "x" }] }] as never)).toBe(false);
+    expect(coachDigest("r", RAN as never, "a")).toContain("CALL run_cell");
+  });
+});

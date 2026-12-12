@@ -283,7 +283,8 @@ export const MLE_RULE = [
   "4. One change at a time. Keep a short running list in the note (write_note) of what limits the result now, with the evidence, and the fixes to try; each run changes one thing, says beforehand what it should improve, and records what it gave (log() the metric). Don't retry a fix that already failed on the same problem; move to the next problem.",
   "5. Health checks before a long run: a smoke test of a few steps, loss falling, a tiny batch it can overfit, no NaNs, GPU memory in bounds. Long runs save checkpoints to /lab and resume from the latest.",
   "6. Don't trust one validation number: differences within the noise (rerun with another seed or use k-fold when it's cheap) are not improvements. Choose the final model by validation, then report its test score once, with the gap between the two.",
-  "7. Finish with the result, not the process: the final metric against the baseline, what helped and what didn't, where the model and cleaned data are saved, and what you'd try next.",
+  "7. A strict Coach, separate from you, reviews serious work when you call finish: it reads the runs' real output, looks up the standard for the task on the web (known results on the dataset, typical metric values, accepted practice) and sends the work back with fixes until it meets it. So don't finish on a result you know is weak or on a fix you'd \"try next\": try it first. When the Coach sends work back, do what it asks with real runs, or say exactly why it can't be done here.",
+  "8. Finish with the result, not the process: the final metric against the baseline, what helped and what didn't, where the model and cleaned data are saved, and what you'd try next.",
 ].join("\n");
 
 /** What the agent never does: anything that would pass off a failure as a result. */

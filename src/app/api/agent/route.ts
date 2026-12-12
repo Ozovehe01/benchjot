@@ -15,6 +15,7 @@ import { CHECK, askModel, modelFrom, toClaude, type ClaudeChat } from "@/lib/ser
 import { readBody, requireSession, type Session } from "@/lib/server/session";
 import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, goAhead, gpuAgreed, proposalReply, readKind, readTextAsk, startsWork, withoutReplaceNote } from "@/lib/ai/proposal";
 import type { AgentReply } from "@/lib/ai/agent";
+import { COACH_RULES, MAX_COACH_ROUNDS, coachDigest, coachFeedback, coachLine, coachRounds, isSerious, readCoach, type CoachVerdict } from "@/lib/ai/coach";
 import type { z } from "zod";
 
 type AgentInput = z.infer<typeof agentRequest>;
@@ -89,9 +90,44 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
       cut: (content) => ({ ...cutNativeReply(content), turns: kept }),
     });
   const first = await ask1([...before, ...added], added);
-  if (!ask) return first;
+  // Serious work (it ran code) isn't done until the Coach accepts it (lib/ai/coach.ts).
+  const coached = async (res: Response): Promise<Response> => {
+    const t0 = Date.now();
+    let asked = added;
+    let current = res;
+    let shown: string[] = [];
+    for (let round = coachRounds(before); ; round++) {
+      const reply = await replyOf(current);
+      const turn = reply?.turns?.at(-1) as LiveMessage | undefined;
+      const uses = turn?.role === "assistant" ? turn.content.filter((b) => b.type === "tool_use") : [];
+      const finish = uses.length === 1 && uses[0]!.name === "finish" ? uses[0]! : null;
+      const done = (r: Response) => (shown.length && reply ? NextResponse.json({ ...reply, message: [...shown, reply.message].filter(Boolean).join("\n\n") }) : r);
+      if (!reply?.finished || reply.calls.length || !turn || !finish || typeof finish.id !== "string") return done(current);
+      const all = [...before, ...asked, turn];
+      // Within the step's time (maxDuration): a review that wouldn't fit is left for the next finish.
+      if (!isSerious(all) || Date.now() - t0 > 150_000) return done(current);
+      const v = (await replyOf(
+        await askModel(session, "sonnet", "agent", { system: COACH_RULES, messages: [{ role: "user", content: coachDigest(input.request, all, reply.message) }] } as unknown as ClaudeChat, readCoach, COACH_STYLE, undefined, {
+          tools: [],
+          read: (content) => readCoach(content),
+          cut: () => null,
+        }),
+      )) as unknown as CoachVerdict | null;
+      if (!v) return done(current); // the Coach couldn't answer: the work stands as it is
+      if (v.verdict === "accept" || round >= MAX_COACH_ROUNDS) {
+        return NextResponse.json({ ...reply, message: [...shown, reply.message, coachLine(v, round >= MAX_COACH_ROUNDS)].filter(Boolean).join("\n\n") });
+      }
+      // Sent back: its finish is answered with the Coach's review, and it goes on working.
+      const answer: LiveMessage = { role: "user", content: [{ type: "tool_result", tool_use_id: finish.id, content: coachFeedback(v, round + 1) }] };
+      asked = [...asked, turn, answer];
+      shown = [...shown, coachLine(v, false)];
+      current = await ask1([...before, ...asked], asked);
+      if (!current.ok) return res;
+    }
+  };
+  if (!ask) return coached(first);
   const reply = await replyOf(first);
-  if (!reply || !(await isNewWork(reply))) return first;
+  if (!reply || !(await isNewWork(reply))) return coached(first);
   // It planned work the user hasn't agreed to: none of its calls are made, and it writes its proposal instead.
   const turn = reply.turns?.at(-1) as LiveMessage | undefined;
   if (turn?.role !== "assistant") return NextResponse.json(proposalReply(reply.message, reply.plan));
@@ -101,6 +137,9 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
   const second = await replyOf(await ask1([...before, ...asked], asked));
   return NextResponse.json(proposalReply(second?.message || reply.message, reply.plan));
 }
+
+/** How the Coach answers: it thinks hard and may search the web, within a step's time. */
+const COACH_STYLE = { effort: "high", maxTokens: 8_000, timeoutMs: 110_000 } as const;
 
 /** The agent's reply in a response, or null when the response is an error (it's sent as it is). */
 async function replyOf(response: Response): Promise<(AgentReply & { turns?: unknown[] }) | null> {
