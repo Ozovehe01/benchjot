@@ -1,6 +1,6 @@
 // The Assistant's memory note, read and written as the user (RLS applies): lib/ai/memory.ts.
 import { MEMORY_INTRO, MEMORY_MAX_CHARS, MEMORY_TITLE, editMemory } from "@/lib/ai/memory";
-import { withStandards } from "@/lib/ai/coach";
+import { withStandards } from "@/lib/ai/referee";
 import type { Session } from "./session";
 
 type Row = { id: string; notes: string };
@@ -49,7 +49,7 @@ async function projectOf(session: Session, noteId: string): Promise<string | nul
   return ((r.data as { project_id: string | null } | null)?.project_id) ?? null;
 }
 
-/** Puts the Coach's standards card in the experiment's memory (replacing an older one); whether it was saved. */
+/** Puts the Referee's standards card in the experiment's memory (replacing an older one); whether it was saved. */
 export async function saveStandards(session: Session, noteId: string | undefined, card: string): Promise<boolean> {
   if (!session.db.from || !noteId) {
     console.warn("memory: standards not saved", noteId ? "no database" : "no note id");

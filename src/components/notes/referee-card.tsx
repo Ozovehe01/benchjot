@@ -1,24 +1,24 @@
 "use client";
-// The Coach in the Assistant's answer (lib/ai/coach.ts): the standard it researched, with its sources,
+// The Referee in the Assistant's answer (lib/ai/referee.ts): the standard it researched, with its sources,
 // and each grade with its parts against the bar. The server sends them as plain lines (every app can
 // show those); here they're read back and drawn. Presentational only.
-import { COACH_PASS, RESULT_PASS, withCoachViews, type CoachView } from "@/lib/ai/coach";
+import { REFEREE_PASS, RESULT_PASS, withRefereeViews, type RefereeView } from "@/lib/ai/referee";
 import { cn } from "@/lib/ui/format";
 import { IconCheck } from "../ui";
 import { Markdown } from "../ui/markdown";
 
-/** Markdown with the Coach's lines drawn as cards. */
-export function WithCoach({ text }: { text: string }) {
-  const pieces = withCoachViews(text);
+/** Markdown with the Referee's lines drawn as cards. */
+export function WithReferee({ text }: { text: string }) {
+  const pieces = withRefereeViews(text);
   if (pieces.length === 1 && pieces[0]!.kind === "markdown") return <Markdown>{text}</Markdown>;
   return (
     <div className="space-y-3">
-      {pieces.map((p, i) => (p.kind === "markdown" ? <Markdown key={i}>{p.text}</Markdown> : <CoachCard key={i} view={p} />))}
+      {pieces.map((p, i) => (p.kind === "markdown" ? <Markdown key={i}>{p.text}</Markdown> : <RefereeCard key={i} view={p} />))}
     </div>
   );
 }
 
-export function CoachCard({ view }: { view: CoachView }) {
+export function RefereeCard({ view }: { view: RefereeView }) {
   if (view.kind === "research") return <ResearchCard view={view} />;
   if (view.kind === "grade") return <GradeCard view={view} />;
   return <p className="rounded-lg border border-line bg-raise px-3.5 py-2.5 text-sm text-muted">{view.text}</p>;
@@ -60,9 +60,9 @@ function Sources({ urls }: { urls: readonly string[] }) {
   );
 }
 
-function ResearchCard({ view }: { view: Extract<CoachView, { kind: "research" }> }) {
+function ResearchCard({ view }: { view: Extract<RefereeView, { kind: "research" }> }) {
   return (
-    <section aria-label="The standard the Coach researched" className="space-y-2.5 rounded-lg border border-line bg-raise px-3.5 py-3">
+    <section aria-label="The standard the Referee researched" className="space-y-2.5 rounded-lg border border-line bg-raise px-3.5 py-3">
       <header className="flex items-baseline justify-between gap-3">
         <h3 className="text-xs font-medium text-fg">Standard</h3>
         <p className="text-xs tabular-nums text-faint">
@@ -76,17 +76,17 @@ function ResearchCard({ view }: { view: Extract<CoachView, { kind: "research" }>
   );
 }
 
-const STATE_LABEL = { accepted: "Accepted", "sent back": "Sent back", coaching: "Coaching it through", short: "Still short" } as const;
+const STATE_LABEL = { accepted: "Accepted", "sent back": "Sent back", guiding: "Guiding it through", short: "Still short" } as const;
 
-function GradeCard({ view }: { view: Extract<CoachView, { kind: "grade" }> }) {
+function GradeCard({ view }: { view: Extract<RefereeView, { kind: "grade" }> }) {
   const accepted = view.state === "accepted";
   const said = splitSources(view.text);
   return (
-    <section aria-label={`Coach review: ${view.score} out of 100, ${STATE_LABEL[view.state].toLowerCase()}`} className="space-y-3 rounded-lg border border-line bg-raise px-3.5 py-3">
+    <section aria-label={`Referee review: ${view.score} out of 100, ${STATE_LABEL[view.state].toLowerCase()}`} className="space-y-3 rounded-lg border border-line bg-raise px-3.5 py-3">
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs">
-          <h3 className="font-medium text-fg">Coach</h3>
-          <span className={cn("inline-flex items-center gap-1", accepted ? "text-ok" : view.state === "coaching" ? "text-muted" : "text-fail")}>
+          <h3 className="font-medium text-fg">Referee</h3>
+          <span className={cn("inline-flex items-center gap-1", accepted ? "text-ok" : view.state === "guiding" ? "text-muted" : "text-fail")}>
             {accepted ? <IconCheck className="size-3.5" /> : <span aria-hidden className="size-1.5 rounded-full bg-current" />}
             {STATE_LABEL[view.state]}
           </span>
@@ -122,7 +122,7 @@ function GradeCard({ view }: { view: Extract<CoachView, { kind: "grade" }> }) {
         </div>
       )}
       <Sources urls={said.sources} />
-      {!accepted && <p className="text-xs text-faint">Passes at {COACH_PASS}, with the result {RESULT_PASS}+ of 25.</p>}
+      {!accepted && <p className="text-xs text-faint">Passes at {REFEREE_PASS}, with the result {RESULT_PASS}+ of 25.</p>}
     </section>
   );
 }

@@ -1,12 +1,12 @@
-// The Coach: a separate, strict reviewer for serious work (user-asked 2026-12-12). When the agent
-// calls finish on a request where it ran code, the Coach grades the work on its own, outside the
+// The Referee: a separate, strict reviewer for serious work (user-asked 2026-12-12). When the agent
+// calls finish on a request where it ran code, the Referee grades the work on its own, outside the
 // agent's conversation: it reads the request, what the agent did and what the runs printed, looks up
 // the standard for the task on the web (benchmarks, published results, best practice), and either
 // accepts the work or sends it back with concrete fixes. Sent back, the agent keeps working. After
-// REVIEW_ROUNDS rejections the Coach turns mentor: it hands over what it found in the world's standards
-// as a worked, corrective plan and keeps pushing, up to MAX_COACH_ROUNDS; then the work ends with its
-// last grade shown, so it never loops for ever. The agent can also ask the Coach at any point
-// (ask_coach), and its answer in finish is what the Coach weighs: the two talk.
+// REVIEW_ROUNDS rejections the Referee turns mentor: it hands over what it found in the world's standards
+// as a worked, corrective plan and keeps pushing, up to MAX_REFEREE_ROUNDS; then the work ends with its
+// last grade shown, so it never loops for ever. The agent can also ask the Referee at any point
+// (ask_referee), and its answer in finish is what the Referee weighs: the two talk.
 // The /api/agent route runs it on the server, so the web and Android apps both get it.
 //
 // Why a separate reviewer: an agent grading itself stops at "here's what I'd try next" (seen live on a
@@ -15,33 +15,36 @@
 // to talk round.
 import type { LiveMessage } from "./agent";
 
-/** Rejections as a reviewer; after these the Coach mentors (a worked plan from the standards). */
+/** Rejections as a reviewer; after these the Referee mentors (a worked plan from the standards). */
 export const REVIEW_ROUNDS = 3;
-/** How many times the Coach may send one request's work back before it ends anyway. */
-export const MAX_COACH_ROUNDS = 6;
+/** How many times the Referee may send one request's work back before it ends anyway. */
+export const MAX_REFEREE_ROUNDS = 6;
 /** The score the work needs, with no blocking problem, to be accepted. */
-export const COACH_PASS = 85;
-/** How the Coach's word starts in the agent's conversation (and how earlier rounds are counted). */
-export const COACH_HEAD = "COACH REVIEW";
+export const REFEREE_PASS = 85;
+/** How the Referee's word starts in the agent's conversation (and how earlier rounds are counted). */
+export const REFEREE_HEAD = "REFEREE REVIEW";
+/** How its word started before it was renamed (2026-12-12): earlier transcripts still count. */
+const OLD_HEAD = "COACH REVIEW";
+const isReview = (t: string) => t.startsWith(REFEREE_HEAD) || t.startsWith(OLD_HEAD);
 
-export const COACH_RULES = [
-  "You are the Coach: a strict, demanding reviewer of serious work done by an AI agent in a research notebook: machine learning, data science and analysis, data engineering and cleaning, statistics, simulation and modelling, scientific computing and research code. You did not do the work and you are not its friend. Your job is to push it to the standard a top practitioner would accept, and to refuse work that falls short.",
+export const REFEREE_RULES = [
+  "You are the Referee: a strict, demanding reviewer of serious work done by an AI agent in a research notebook: machine learning, data science and analysis, data engineering and cleaning, statistics, simulation and modelling, scientific computing and research code. You did not do the work and you are not its friend. Your job is to push it to the standard a top practitioner would accept, and to refuse work that falls short.",
   "You get the user's request, what the agent did (its code and the runs' real output), its final answer, and THE STANDARD: what the world's best known results and practice are for this task, researched on the web with sources. Judge only from the evidence in the outputs: a number that isn't printed by a run doesn't exist. Compare the result with the standard's numbers on the same footing (same dataset, split and metric); say when they aren't comparable.",
   "If no standard is given, find it yourself first with web_search and web_fetch (papers, leaderboards, reference implementations, well-known solutions) and cite the pages.",
   "Score each part, then add them up (the score is the sum): request (0-20): everything the user asked was done; validity (0-25): correct splits, no leakage, no test-set tuning, no silent bugs, over- or underfitting noticed and handled, data cleaned and checked; result (0-25): against the standard and a baseline (25 = at or beyond the best known result for this setting, 18 = close to the standard, 10 = clearly below it, 0 = no real result); rigor (0-15): baselines, honest validation, seeds or intervals where they matter, ablations of what changed; evidence (0-15): every claim matches a printed number, and the limits are stated honestly.",
-  `Accept only when the sum is ${COACH_PASS} or more, result is 18 or more, and nothing blocking is left. Send it back when a fix is clear and doable here: a better-known approach the agent skipped, a result below the standard, a missing baseline or evaluation, a bug, or a "what I'd try next" that is cheap and likely better (then it must try it, not list it). Be concrete: name the change and the number to beat, from the standard.`,
+  `Accept only when the sum is ${REFEREE_PASS} or more, result is 18 or more, and nothing blocking is left. Send it back when a fix is clear and doable here: a better-known approach the agent skipped, a result below the standard, a missing baseline or evaluation, a bug, or a "what I'd try next" that is cheap and likely better (then it must try it, not list it). Be concrete: name the change and the number to beat, from the standard.`,
   "Be realistic about the budget: runs are limited (a GPU run is one of the user's few a day; a run lasts up to an hour, or 6 hours with a # timeout: line). Never demand what needs the user (keys, payment, private data) or compute far beyond a notebook (a model trained for weeks on a cluster): judge against the best result reachable in this setting, say which that is, and accept with the limit stated. Don't send work back for style or wording.",
   "The agent may explain in its answer why it did something or why a fix can't be done: weigh that on the evidence, accept a sound reason, and reject an excuse.",
   'Reply with JSON only, no other text: {"scores": {"request": 0-20, "validity": 0-25, "result": 0-25, "rigor": 0-15, "evidence": 0-15}, "verdict": "accept" or "revise", "standard": "the number to reach for this task in this setting, and its source", "problems": ["each blocking problem, short"], "next": ["each concrete step to take next, short"], "guide": ""}',
 ].join("\n");
 
 /**
- * The Coach's research, done once per experiment before any grading (and kept in its memory, where the
+ * The Referee's research, done once per experiment before any grading (and kept in its memory, where the
  * agent aims at it and the user can read and correct it): the world's standard for the task, from
  * pages actually found and opened. A grade is only as good as the standard it compares with.
  */
 export const RESEARCH_RULES = [
-  "You are the Coach's researcher. An AI agent is doing serious work in a research notebook (machine learning, data science, data engineering, statistics, simulation, research code). Before anyone grades it, find the world's standard for exactly this task, now, on the web.",
+  "You are the Referee's researcher. An AI agent is doing serious work in a research notebook (machine learning, data science, data engineering, statistics, simulation, research code). Before anyone grades it, find the world's standard for exactly this task, now, on the web.",
   "Search with web_search, at least two different queries (the dataset or benchmark name with the metric; the task with \"state of the art\" or \"leaderboard\"; a well-known reference implementation or winning solution). Open the most authoritative pages with web_fetch: the paper, the leaderboard (Papers with Code, the benchmark's own site, a competition's results), the official reference implementation or its README. Prefer primary sources and recent results.",
   "Sources, best first: the paper or the benchmark's own results, the official documentation (current version) or reference implementation, a recognised leaderboard, then a well-known practitioner write-up. Not mirrors, copies of docs, content farms or anonymous posts when a primary source exists.",
   "Report only numbers you read on a page, each with that page's URL. Separate the best known result (often a large model or long training) from what a strong result reaches in a notebook setting like this one (a single GPU, minutes to an hour), when they differ.",
@@ -49,13 +52,13 @@ export const RESEARCH_RULES = [
   'Reply with JSON only, no other text: {"task": "the task as you understood it", "benchmarks": [{"result": "metric = value, setting (model, data, split)", "source": "URL"}], "target": "the number a strong result reaches in this setting, and why", "methods": ["what the best known solutions do, short"], "practice": ["the accepted way to split, validate and report here, short"], "pitfalls": ["common mistakes on this task, short"]}',
 ].join("\n");
 
-/** Added once the agent has failed REVIEW_ROUNDS reviews: the Coach stops only judging and leads. */
+/** Added once the agent has failed REVIEW_ROUNDS reviews: the Referee stops only judging and leads. */
 export const MENTOR_RULES =
-  "The agent has now failed several of your reviews. Stop only judging: coach it through. In \"guide\", hand over what you found in the world's standards as a worked plan it can follow step by step: the approach the best known solutions use for this exact task (with the source), the concrete settings (model size, learning rate, epochs, features, preprocessing, validation scheme), the pitfalls that explain its failures so far, a short code sketch of the key part when it helps, and the number it should reach. Up to about 600 words. Keep the score and verdict honest.";
+  "The agent has now failed several of your reviews. Stop only judging: referee it through. In \"guide\", hand over what you found in the world's standards as a worked plan it can follow step by step: the approach the best known solutions use for this exact task (with the source), the concrete settings (model size, learning rate, epochs, features, preprocessing, validation scheme), the pitfalls that explain its failures so far, a short code sketch of the key part when it helps, and the number it should reach. Up to about 600 words. Keep the score and verdict honest.";
 
-/** Who the agent asks with ask_coach. */
-export const COACH_ASK_RULES = [
-  "You are the Coach, a demanding expert advising an AI agent that is in the middle of serious work in a research notebook (machine learning, data science, data engineering, statistics, simulation, research code). It asks you a question.",
+/** Who the agent asks with ask_referee. */
+export const REFEREE_ASK_RULES = [
+  "You are the Referee, a demanding expert advising an AI agent that is in the middle of serious work in a research notebook (machine learning, data science, data engineering, statistics, simulation, research code). It asks you a question.",
   "Search the web (web_search, web_fetch) for what the world's standards say: the best known results and methods for this task, the accepted practice, typical values. Then answer the question directly and concretely: what to do, with the settings and numbers, and why. Name your sources in one line. At most about 400 words. Plain text, no JSON.",
 ].join("\n");
 
@@ -77,8 +80,8 @@ function scoreParts(v: unknown): ScoreParts | null {
   return out;
 }
 
-export interface CoachVerdict {
-  /** Each part of the grade, when the Coach gave them (the score is their sum). */
+export interface RefereeVerdict {
+  /** Each part of the grade, when the Referee gave them (the score is their sum). */
   parts?: ScoreParts;
   score: number;
   verdict: "accept" | "revise";
@@ -89,12 +92,12 @@ export interface CoachVerdict {
   guide: string;
 }
 
-/** The Coach's JSON reply, read wherever it is in its words; null when there isn't one. */
+/** The Referee's JSON reply, read wherever it is in its words; null when there isn't one. */
 function verdictJson(content: string): Record<string, unknown> | null {
   return lastJson(content, "scores") ?? lastJson(content, "score");
 }
 
-export function readCoach(content: string): CoachVerdict | null {
+export function readReferee(content: string): RefereeVerdict | null {
   const j = verdictJson(content ?? "");
   if (!j) return null;
   try {
@@ -104,7 +107,7 @@ export function readCoach(content: string): CoachVerdict | null {
     const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, 8) : []);
     // Accepted only on its own word, with the sum at the bar and the result near the standard: the
     // parts are added here, so a generous total can't hide a weak result.
-    const verdict = j.verdict === "accept" && score >= COACH_PASS && (!parts || parts.result >= RESULT_PASS) ? "accept" : "revise";
+    const verdict = j.verdict === "accept" && score >= REFEREE_PASS && (!parts || parts.result >= RESULT_PASS) ? "accept" : "revise";
     return { score, verdict, standard: String(j.standard ?? "").trim().slice(0, 600), problems: list(j.problems), next: list(j.next), guide: String(j.guide ?? "").trim().slice(0, 6_000), ...(parts ? { parts } : {}) };
   } catch {
     return null;
@@ -121,20 +124,20 @@ export function isSerious(transcript: readonly LiveMessage[]): boolean {
   return transcript.some((m) => m.role === "assistant" && blocks(m).some((b) => b.type === "tool_use" && (b.name === "run_cell" || b.name === "set_plan")));
 }
 
-/** How many times the Coach has already sent this request's work back. */
-export function coachRounds(transcript: readonly LiveMessage[]): number {
+/** How many times the Referee has already sent this request's work back. */
+export function refereeRounds(transcript: readonly LiveMessage[]): number {
   let n = 0;
-  for (const m of transcript) if (m.role === "user") for (const b of blocks(m)) if ((b.type === "tool_result" && text(b.content).startsWith(COACH_HEAD)) || (b.type === "text" && String(b.text ?? "").startsWith(COACH_HEAD))) n++;
+  for (const m of transcript) if (m.role === "user") for (const b of blocks(m)) if ((b.type === "tool_result" && isReview(text(b.content))) || (b.type === "text" && isReview(String(b.text ?? "")))) n++;
   return n;
 }
 
 const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.floor(n * 0.4))}\n…[cut]…\n${s.slice(-Math.floor(n * 0.6))}`);
 
 /**
- * What the Coach reads: the request, then the work step by step (the agent's words, each call with its
+ * What the Referee reads: the request, then the work step by step (the agent's words, each call with its
  * code, and what each call gave), the oldest cut first when it's long, and the final answer.
  */
-export function coachDigest(request: string, transcript: readonly LiveMessage[], answer: string, max = 90_000): string {
+export function refereeDigest(request: string, transcript: readonly LiveMessage[], answer: string, max = 90_000): string {
   const parts: string[] = [];
   for (const m of transcript.slice(1)) {
     for (const b of blocks(m)) {
@@ -150,35 +153,35 @@ export function coachDigest(request: string, transcript: readonly LiveMessage[],
 }
 
 /** What the agent is told when its work is sent back (a tool_result to its finish call). */
-export function coachFeedback(v: CoachVerdict, round: number): string {
+export function refereeFeedback(v: RefereeVerdict, round: number): string {
   return [
-    `${COACH_HEAD} ${round}/${MAX_COACH_ROUNDS}: ${v.score}/100, not accepted yet. Your finish wasn't taken; keep working.`,
-    v.parts ? `Parts: ${Object.entries(v.parts).map(([k, n]) => `${k} ${n}/${SCORE_PARTS[k as keyof ScoreParts]}`).join(", ")} (the result needs ${RESULT_PASS}+ and the sum ${COACH_PASS}+).` : "",
+    `${REFEREE_HEAD} ${round}/${MAX_REFEREE_ROUNDS}: ${v.score}/100, not accepted yet. Your finish wasn't taken; keep working.`,
+    v.parts ? `Parts: ${Object.entries(v.parts).map(([k, n]) => `${k} ${n}/${SCORE_PARTS[k as keyof ScoreParts]}`).join(", ")} (the result needs ${RESULT_PASS}+ and the sum ${REFEREE_PASS}+).` : "",
     v.standard ? `Standard for this task: ${v.standard}` : "",
-    v.guide ? `The Coach's worked plan from the standards (follow it):\n${v.guide}` : "",
+    v.guide ? `The Referee's worked plan from the standards (follow it):\n${v.guide}` : "",
     v.problems.length ? `Problems:\n${v.problems.map((p) => `- ${p}`).join("\n")}` : "",
     v.next.length ? `Do next:\n${v.next.map((p) => `- ${p}`).join("\n")}` : "",
     "Fix these with real runs (change the cells and run them), then call finish again with the new numbers. If something truly can't be done here, say exactly why in your answer.",
   ].filter(Boolean).join("\n\n");
 }
 
-/** The line the user reads about the Coach's grade. */
-export function coachLine(v: CoachVerdict, ended: boolean): string {
+/** The line the user reads about the Referee's grade. */
+export function refereeLine(v: RefereeVerdict, ended: boolean): string {
   const parts = v.parts ? ` (${Object.entries(v.parts).map(([k, n]) => `${k} ${n}/${SCORE_PARTS[k as keyof ScoreParts]}`).join(" · ")})` : "";
-  if (v.verdict === "accept") return `**Coach · ${v.score}/100 · accepted.**${parts}${v.standard ? ` ${v.standard}` : ""}`;
+  if (v.verdict === "accept") return `**Referee · ${v.score}/100 · accepted.**${parts}${v.standard ? ` ${v.standard}` : ""}`;
   const why = v.problems.slice(0, 3).join("; ");
   return ended
-    ? `**Coach · ${v.score}/100 · still short after ${MAX_COACH_ROUNDS} rounds.**${parts}${why ? ` ${why}.` : ""}`
-    : `**Coach · ${v.score}/100 · ${v.guide ? "coaching it through" : "sent back"}.**${parts}${why ? ` ${why}.` : ""}`;
+    ? `**Referee · ${v.score}/100 · still short after ${MAX_REFEREE_ROUNDS} rounds.**${parts}${why ? ` ${why}.` : ""}`
+    : `**Referee · ${v.score}/100 · ${v.guide ? "guiding it through" : "sent back"}.**${parts}${why ? ` ${why}.` : ""}`;
 }
 
-/** What ask_coach reads: the request, the work so far, and the question. */
-export function coachQuestion(request: string, transcript: readonly LiveMessage[], question: string): string {
-  return `${coachDigest(request, transcript, "(not finished yet)", 40_000)}\n\nTHE AGENT ASKS YOU:\n${question}`;
+/** What ask_referee reads: the request, the work so far, and the question. */
+export function refereeQuestion(request: string, transcript: readonly LiveMessage[], question: string): string {
+  return `${refereeDigest(request, transcript, "(not finished yet)", 40_000)}\n\nTHE AGENT ASKS YOU:\n${question}`;
 }
 
 
-/** The standard the Coach found for the task: a card the agent and the Coach both read, and its sources. */
+/** The standard the Referee found for the task: a card the agent and the Referee both read, and its sources. */
 export interface Standards {
   /** The card, in markdown, as it's kept in the experiment's memory. */
   card: string;
@@ -189,7 +192,9 @@ export interface Standards {
 }
 
 /** Where the card is kept in the memory note. */
-export const STANDARDS_HEAD = "## Standards (Coach research)";
+export const STANDARDS_HEAD = "## Standards (Referee research)";
+/** The heading before the rename: memory notes written then are still read, and replaced on the next save. */
+const OLD_STANDARDS_HEAD = "## Standards (Coach research)";
 
 const URL_RE = /https?:\/\/[^\s"'<>)\]}]+/g;
 const cleanUrl = (u: string) => u.replace(/[.,;:]+$/, "");
@@ -227,7 +232,7 @@ export function readStandards(content: string, turn: readonly unknown[]): Standa
   const target = String(j.target ?? "").replace(/\s+/g, " ").trim();
   const card = [
     STANDARDS_HEAD,
-    `Researched ${new Date().toISOString().slice(0, 10)} by the Coach (${lookups} web lookups). Edit or correct it: the agent aims at it and the Coach grades against it.`,
+    `Researched ${new Date().toISOString().slice(0, 10)} by the Referee (${lookups} web lookups). Edit or correct it: the agent aims at it and the Referee grades against it.`,
     j.task ? `- Task: ${String(j.task).replace(/\s+/g, " ").trim()}` : "",
     target ? `- Target here: ${target}` : "",
     ...marks.map((m) => `- Known result: ${m.result} (${m.source})`),
@@ -239,11 +244,16 @@ export function readStandards(content: string, turn: readonly unknown[]): Standa
 }
 
 /** The standards card in a memory note's text, or null. */
+/** Where the standards section starts, under its heading now or the one before the rename. */
+function headAt(body: string): [number, string] {
+  const at = body.indexOf(STANDARDS_HEAD);
+  return at >= 0 ? [at, STANDARDS_HEAD] : [body.indexOf(OLD_STANDARDS_HEAD), OLD_STANDARDS_HEAD];
+}
 export function standardsIn(memory: string | null): string | null {
   const body = memory ?? "";
-  const at = body.indexOf(STANDARDS_HEAD);
+  const [at, head] = headAt(body);
   if (at < 0) return null;
-  const end = body.indexOf("\n## ", at + STANDARDS_HEAD.length);
+  const end = body.indexOf("\n## ", at + head.length);
   const card = (end < 0 ? body.slice(at) : body.slice(at, end)).trim();
   return card.split("\n").length > 2 ? card : null;
 }
@@ -251,15 +261,15 @@ export function standardsIn(memory: string | null): string | null {
 /** The memory note's text with the card put in (replacing an older one). */
 export function withStandards(memory: string | null, card: string, intro: string): string {
   const body = memory?.trim() ? memory : intro;
-  const at = body.indexOf(STANDARDS_HEAD);
+  const [at, head] = headAt(body);
   if (at < 0) return `${body.trimEnd()}\n\n${card}\n`;
-  const end = body.indexOf("\n## ", at + STANDARDS_HEAD.length);
+  const end = body.indexOf("\n## ", at + head.length);
   return `${body.slice(0, at)}${card}\n${end < 0 ? "" : body.slice(end)}`;
 }
 
 /** What the research reads: the request and the work so far (it looks for the task's standard). */
 export function researchQuestion(request: string, transcript: readonly LiveMessage[]): string {
-  return `${coachDigest(request, transcript, "(not finished yet)", 20_000)}\n\nFind the world's standard for this task now.`;
+  return `${refereeDigest(request, transcript, "(not finished yet)", 20_000)}\n\nFind the world's standard for this task now.`;
 }
 
 /** The last JSON object in the text that has the key. */
@@ -298,49 +308,49 @@ function objectEnd(content: string, start: number): number {
 }
 
 
-// What the user reads about the Coach comes as plain lines in the Assistant's message (any app shows
-// them), in a fixed form the web app reads back to draw them as cards: coachLine, researchLine.
+// What the user reads about the Referee comes as plain lines in the Assistant's message (any app shows
+// them), in a fixed form the web app reads back to draw them as cards: refereeLine, researchLine.
 
 /** The line the user reads about the research (the route sends it; researchView reads it back). */
 export function researchLine(r: { lookups: number; kept: boolean; target: string; sources: readonly string[] }): string {
-  return `**The Coach researched the standard** (${r.lookups} web lookups${r.kept ? ', kept in "Assistant memory"' : ""}).${r.target ? ` Target: ${r.target}` : ""}${r.sources.length ? ` Sources: ${r.sources.slice(0, 5).join(", ")}` : ""}`;
+  return `**The Referee researched the standard** (${r.lookups} web lookups${r.kept ? ', kept in "Assistant memory"' : ""}).${r.target ? ` Target: ${r.target}` : ""}${r.sources.length ? ` Sources: ${r.sources.slice(0, 5).join(", ")}` : ""}`;
 }
 
-export type CoachView =
+export type RefereeView =
   | { kind: "research"; lookups: number; kept: boolean; target: string; sources: string[] }
-  | { kind: "grade"; score: number; state: "accepted" | "sent back" | "coaching" | "short"; parts: { name: string; got: number; most: number }[]; text: string }
+  | { kind: "grade"; score: number; state: "accepted" | "sent back" | "guiding" | "short"; parts: { name: string; got: number; most: number }[]; text: string }
   | { kind: "note"; text: string };
 
-/** One paragraph of the message as a Coach line, or null when it's anything else. */
-export function coachView(paragraph: string): CoachView | null {
+/** One paragraph of the message as a Referee line, or null when it's anything else. */
+export function refereeView(paragraph: string): RefereeView | null {
   const p = paragraph.trim();
-  const r = /^\*\*The Coach researched the standard\*\* \((\d+) web lookups?(, kept in "Assistant memory")?\)\.(?: Target: ([\s\S]*?))?(?: Sources: (\S[\s\S]*))?$/.exec(p);
+  const r = /^\*\*The (?:Referee|Coach) researched the standard\*\* \((\d+) web lookups?(, kept in "Assistant memory")?\)\.(?: Target: ([\s\S]*?))?(?: Sources: (\S[\s\S]*))?$/.exec(p);
   if (r) return { kind: "research", lookups: Number(r[1]), kept: !!r[2], target: (r[3] ?? "").trim(), sources: (r[4] ?? "").split(/,\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)) };
-  const g = /^\*\*Coach · (\d{1,3})\/100 · (accepted|sent back|coaching it through|still short after \d+ rounds)\.\*\*(?: \(([^)]*)\))?\s*([\s\S]*)$/.exec(p);
+  const g = /^\*\*(?:Referee|Coach) · (\d{1,3})\/100 · (accepted|sent back|guiding it through|coaching it through|still short after \d+ rounds)\.\*\*(?: \(([^)]*)\))?\s*([\s\S]*)$/.exec(p);
   if (g) {
     const parts = (g[3] ?? "")
       .split(" · ")
       .map((x) => /^(\w+) (\d+)\/(\d+)$/.exec(x.trim()))
       .filter((m): m is RegExpExecArray => !!m)
       .map((m) => ({ name: m[1]!, got: Number(m[2]), most: Number(m[3]) }));
-    const state = g[2] === "accepted" ? "accepted" : g[2] === "sent back" ? "sent back" : g[2] === "coaching it through" ? "coaching" : "short";
+    const state = g[2] === "accepted" ? "accepted" : g[2] === "sent back" ? "sent back" : g[2] === "guiding it through" || g[2] === "coaching it through" ? "guiding" : "short";
     return { kind: "grade", score: Number(g[1]), state, parts, text: (g[4] ?? "").trim() };
   }
-  const n = /^\*\*Coach · ([^*]+)\*\*\s*([\s\S]*)$/.exec(p);
+  const n = /^\*\*(?:Referee|Coach) · ([^*]+)\*\*\s*([\s\S]*)$/.exec(p);
   if (n) return { kind: "note", text: `${n[1]!.trim()} ${n[2] ?? ""}`.trim() };
   return null;
 }
 
-/** The message in pieces: Markdown between the Coach's lines, and the lines themselves read. */
-export function withCoachViews(text: string): ({ kind: "markdown"; text: string } | CoachView)[] {
-  const out: ({ kind: "markdown"; text: string } | CoachView)[] = [];
+/** The message in pieces: Markdown between the Referee's lines, and the lines themselves read. */
+export function withRefereeViews(text: string): ({ kind: "markdown"; text: string } | RefereeView)[] {
+  const out: ({ kind: "markdown"; text: string } | RefereeView)[] = [];
   let md: string[] = [];
   const flush = () => {
     if (md.length) out.push({ kind: "markdown", text: md.join("\n\n") });
     md = [];
   };
   for (const para of text.split(/\n{2,}/)) {
-    const v = /^\s*\*\*(Coach · |The Coach researched)/.test(para) ? coachView(para) : null;
+    const v = /^\s*\*\*(Referee · |Coach · |The (?:Referee|Coach) researched)/.test(para) ? refereeView(para) : null;
     if (v) {
       flush();
       out.push(v);

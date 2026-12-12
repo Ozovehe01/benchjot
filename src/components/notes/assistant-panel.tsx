@@ -100,7 +100,7 @@ export function AssistantPanel({ noteId, open, onClose, latest, agentNote, stopC
   note.current = agentNote;
   // The note as of the latest render, whenever the agent asks (a request outlives many renders).
   const liveNote = useRef<AgentNote>({
-    // Its experiment memory and the Coach's standards are kept by it (lib/ai/memory.ts).
+    // Its experiment memory and the Referee's standards are kept by it (lib/ai/memory.ts).
     get id() {
       return note.current.id;
     },

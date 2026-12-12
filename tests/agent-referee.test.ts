@@ -1,6 +1,6 @@
-// The Coach (lib/ai/coach.ts, run by POST /api/agent): serious work (it ran code) isn't finished until
+// The Referee (lib/ai/referee.ts, run by POST /api/agent): serious work (it ran code) isn't finished until
 // a separate, strict reviewer accepts it; sent back, the agent goes on working with the review as its
-// finish call's result; after MAX_COACH_ROUNDS the work ends with the last grade shown.
+// finish call's result; after MAX_REFEREE_ROUNDS the work ends with the last grade shown.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = { rpc: async (name: string) => ({ data: name === "ai_claim" ? { wait: 0, why: null, claim: "c1" } : name === "ai_check" ? { wait: 0, why: null } : null, error: null }) };
@@ -11,7 +11,7 @@ vi.mock("@/lib/server/session", () => ({
   readBody: async (request: Request, parse: (v: unknown) => { success: boolean; data?: unknown }) => parse(await request.json()).data,
 }));
 import { POST } from "@/app/api/agent/route";
-import { COACH_HEAD, MAX_COACH_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, coachDigest, coachLine, coachRounds, coachView, isSerious, readCoach, readStandards, researchLine, standardsIn, withCoachViews, withStandards } from "@/lib/ai/coach";
+import { REFEREE_HEAD, MAX_REFEREE_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, refereeDigest, refereeLine, refereeRounds, refereeView, isSerious, readReferee, readStandards, researchLine, standardsIn, withRefereeViews, withStandards } from "@/lib/ai/referee";
 import { MEMORY_INTRO, editMemory, memorySection } from "@/lib/ai/memory";
 
 const realFetch = globalThis.fetch;
@@ -32,7 +32,7 @@ const RAN = [
 const post = (transcript: unknown[], results: unknown[] = [{ id: "toolu_1", text: "Ran cell 1: val loss 5.23, train 1.06" }]) =>
   POST(new Request("https://x/api/agent", { method: "POST", body: JSON.stringify({ request: "Train a model", language: "python", title: "T", note: "", steps: [], live: true, transcript, results }) }));
 const FINISH = [{ type: "tool_use", id: "toolu_f", name: "finish", input: { answer: "Done: val loss 5.23. Next I'd try a char-level tokenizer." } }];
-// The Coach's research: a web search that really returned the page it cites.
+// The Referee's research: a web search that really returned the page it cites.
 const SRC = "https://github.com/karpathy/nanoGPT";
 const found = (source: string) => [
   { type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: { query: "tiny shakespeare char val loss" } },
@@ -40,7 +40,7 @@ const found = (source: string) => [
   { type: "text", text: JSON.stringify({ task: "char-level GPT on Tiny Shakespeare", benchmarks: [{ result: "val loss 1.47 (6 layers, 384 wide)", source }], target: "about 1.5 val loss in minutes on one GPU", methods: ["char-level, dropout 0.2"], practice: ["90/10 split"], pitfalls: ["double-shifted labels"] }) },
 ];
 const RESEARCH = found(SRC);
-const coach = (score: number, verdict: string) => [{ type: "text", text: JSON.stringify({ score, verdict, standard: "char-level ~1.5 val loss (nanoGPT)", problems: ["val loss 5.2 far from the standard"], next: ["train char-level"] }) }];
+const referee = (score: number, verdict: string) => [{ type: "text", text: JSON.stringify({ score, verdict, standard: "char-level ~1.5 val loss (nanoGPT)", problems: ["val loss 5.2 far from the standard"], next: ["train char-level"] }) }];
 
 beforeEach(() => {
   process.env.ANTHROPIC_API_KEY = "sk-ant-test";
@@ -50,42 +50,42 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-describe("the Coach", () => {
+describe("the Referee", () => {
   it("reviews a finish that ticks off the to-do list in the same turn, answering both calls", async () => {
     const both = [{ type: "tool_use", id: "toolu_p", name: "set_plan", input: { steps: ["a", "b"], done: 2 } }, ...FINISH];
-    replies(both, RESEARCH, coach(60, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
+    replies(both, RESEARCH, referee(60, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
     const reply = await (await post(RAN)).json();
-    expect(reply.message).toContain("**Coach · 60/100 · sent back.**");
+    expect(reply.message).toContain("**Referee · 60/100 · sent back.**");
     const answer = JSON.stringify(bodies[3]!.messages.at(-1)!);
     expect(answer).toContain(`"tool_use_id":"toolu_p"`);
     expect(answer).toContain(`"tool_use_id":"toolu_f"`);
-    expect(answer).toContain(COACH_HEAD);
+    expect(answer).toContain(REFEREE_HEAD);
   });
 
   it("reviews an answer written with no calls at all, sending the review as the next message", async () => {
-    replies([{ type: "text", text: "All done: val loss 5.23." }], RESEARCH, coach(50, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
+    replies([{ type: "text", text: "All done: val loss 5.23." }], RESEARCH, referee(50, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
     const reply = await (await post(RAN)).json();
-    expect(reply.message).toContain("**Coach · 50/100 · sent back.**");
+    expect(reply.message).toContain("**Referee · 50/100 · sent back.**");
     const answer = bodies[3]!.messages.at(-1)! as { role: string; content: { type: string; text?: string }[] };
     expect(answer.content[0]).toMatchObject({ type: "text" });
-    expect(answer.content[0]!.text).toContain(COACH_HEAD);
-    expect(coachRounds([answer as never])).toBe(1);
+    expect(answer.content[0]!.text).toContain(REFEREE_HEAD);
+    expect(refereeRounds([answer as never])).toBe(1);
   });
 
   it("sends weak serious work back: the agent's finish is answered with the review and it keeps working", async () => {
-    replies(FINISH, RESEARCH, coach(55, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
+    replies(FINISH, RESEARCH, referee(55, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
     const reply = await (await post(RAN)).json();
     expect(reply.finished).toBeFalsy();
     expect(reply.calls).toMatchObject([{ tool: "edit_cell" }]);
-    expect(reply.message).toContain("**Coach · 55/100 · sent back.**");
+    expect(reply.message).toContain("**Referee · 55/100 · sent back.**");
     // First the research: its own rules, the strongest model, web search and fetch.
-    expect(JSON.stringify(bodies[1]!.system)).toContain("the Coach's researcher");
+    expect(JSON.stringify(bodies[1]!.system)).toContain("the Referee's researcher");
     expect((bodies[1] as { model?: string }).model).toBe("claude-opus-5-5");
     expect(bodies[1]!.tools!.map((t) => t.name)).toEqual(["web_search", "web_fetch"]);
-    expect(reply.message).toContain("**The Coach researched the standard** (1 web lookups)");
+    expect(reply.message).toContain("**The Referee researched the standard** (1 web lookups)");
     expect(reply.message).toContain(SRC);
     // Then the grade: a separate ask with the standard and its sources, the real outputs, no web needed.
-    expect(JSON.stringify(bodies[2]!.system)).toContain("You are the Coach");
+    expect(JSON.stringify(bodies[2]!.system)).toContain("You are the Referee");
     expect((bodies[2] as { model?: string }).model).toBe("claude-opus-5-5");
     expect(bodies[2]!.tools).toBeUndefined();
     expect(JSON.stringify(bodies[2]!.messages)).toContain("val loss 5.23, train 1.06");
@@ -93,36 +93,36 @@ describe("the Coach", () => {
     // The agent got the review as its finish call's result, and the turns keep it for the next step.
     const answer = bodies[3]!.messages.at(-1)!;
     expect(JSON.stringify(answer)).toContain(`"tool_use_id":"toolu_f"`);
-    expect(JSON.stringify(answer)).toContain(COACH_HEAD);
-    expect(JSON.stringify(reply.turns)).toContain(COACH_HEAD);
+    expect(JSON.stringify(answer)).toContain(REFEREE_HEAD);
+    expect(JSON.stringify(reply.turns)).toContain(REFEREE_HEAD);
   });
 
   it("accepts strong work: it finishes with the grade", async () => {
-    replies(FINISH, RESEARCH, coach(91, "accept"));
+    replies(FINISH, RESEARCH, referee(91, "accept"));
     const reply = await (await post(RAN)).json();
     expect(reply.finished).toBe(true);
-    expect(reply.message).toContain("**Coach · 91/100 · accepted.**");
+    expect(reply.message).toContain("**Referee · 91/100 · accepted.**");
   });
 
   it("a score under the bar is never accepted, whatever the verdict says", () => {
-    expect(readCoach(JSON.stringify({ score: 70, verdict: "accept" }))!.verdict).toBe("revise");
-    expect(readCoach("not json")).toBeNull();
+    expect(readReferee(JSON.stringify({ score: 70, verdict: "accept" }))!.verdict).toBe("revise");
+    expect(readReferee("not json")).toBeNull();
     // Text, code and citations around the verdict don't hide it.
     const around = `I checked {the standard} at https://x.org/a?b={c}.\n\n\`\`\`json\n${JSON.stringify({ score: 91, verdict: "accept", standard: "AUC {0.93}", problems: [], next: [], guide: "" })}\n\`\`\`\nSee {ref}.`;
-    expect(readCoach(around)).toMatchObject({ score: 91, verdict: "accept", standard: "AUC {0.93}" });
+    expect(readReferee(around)).toMatchObject({ score: 91, verdict: "accept", standard: "AUC {0.93}" });
   });
 
   it("stops sending back after the last round, with the grade shown", async () => {
-    const earlier = Array.from({ length: MAX_COACH_ROUNDS }, (_, i) => [
+    const earlier = Array.from({ length: MAX_REFEREE_ROUNDS }, (_, i) => [
       { role: "assistant", content: [{ type: "tool_use", id: `toolu_f${i}`, name: "finish", input: { answer: "x" } }] },
-      { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_f${i}`, content: `${COACH_HEAD} ${i + 1}/${MAX_COACH_ROUNDS}: 50/100` }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_f${i}`, content: `${REFEREE_HEAD} ${i + 1}/${MAX_REFEREE_ROUNDS}: 50/100` }] },
     ]).flat();
     const transcript = [...RAN, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, ...earlier, { role: "assistant", content: [{ type: "tool_use", id: "toolu_9", name: "run_cell", input: { cell: 1 } }] }];
-    expect(coachRounds(transcript as never)).toBe(MAX_COACH_ROUNDS);
+    expect(refereeRounds(transcript as never)).toBe(MAX_REFEREE_ROUNDS);
     replies(FINISH);
     const reply = await (await post(transcript, [{ id: "toolu_9", text: "Ran cell 1: val loss 4.9" }])).json();
     expect(reply.finished).toBe(true);
-    expect(reply.message).toContain(`still short after ${MAX_COACH_ROUNDS} rounds`);
+    expect(reply.message).toContain(`still short after ${MAX_REFEREE_ROUNDS} rounds`);
     expect(bodies).toHaveLength(1); // no more reviews once the rounds are used
   });
 
@@ -132,46 +132,46 @@ describe("the Coach", () => {
     expect(reply.finished).toBe(true);
     expect(bodies).toHaveLength(1);
     expect(isSerious([{ role: "user", content: [{ type: "text", text: "x" }] }] as never)).toBe(false);
-    expect(coachDigest("r", RAN as never, "a")).toContain("CALL run_cell");
+    expect(refereeDigest("r", RAN as never, "a")).toContain("CALL run_cell");
   });
 
   it("after the review rounds it turns mentor: the worked plan from the standards goes to the agent", async () => {
     const earlier = Array.from({ length: REVIEW_ROUNDS }, (_, i) => [
       { role: "assistant", content: [{ type: "tool_use", id: `toolu_f${i}`, name: "finish", input: { answer: "x" } }] },
-      { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_f${i}`, content: `${COACH_HEAD} ${i + 1}/${MAX_COACH_ROUNDS}: 50/100` }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_f${i}`, content: `${REFEREE_HEAD} ${i + 1}/${MAX_REFEREE_ROUNDS}: 50/100` }] },
     ]).flat();
     const transcript = [...RAN, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, ...earlier, { role: "assistant", content: [{ type: "tool_use", id: "toolu_9", name: "run_cell", input: { cell: 1 } }] }];
     const guide = [{ type: "text", text: JSON.stringify({ score: 60, verdict: "revise", standard: "s", problems: ["p"], next: ["n"], guide: "Use a char-level model: 6 layers, 384 wide, lr 1e-3, 5000 steps; aim for val loss 1.5." }) }];
     replies(FINISH, RESEARCH, guide, [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "x" } }]);
     const reply = await (await post(transcript, [{ id: "toolu_9", text: "Ran cell 1: val loss 4.9" }])).json();
-    expect(JSON.stringify(bodies[2]!.system)).toContain("coach it through");
+    expect(JSON.stringify(bodies[2]!.system)).toContain("referee it through");
     expect(JSON.stringify(bodies[3]!.messages.at(-1))).toContain("worked plan from the standards");
-    expect(reply.message).toContain("coaching it through");
+    expect(reply.message).toContain("guiding it through");
   });
 
   it("research that can't show a page it found gives no standard: the grade then searches for itself", async () => {
-    replies(FINISH, found("https://made-up.example/result"), coach(55, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "x" } }]);
+    replies(FINISH, found("https://made-up.example/result"), referee(55, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "x" } }]);
     const reply = await (await post(RAN)).json();
     expect(reply.message).not.toContain("researched the standard");
     expect(bodies[2]!.tools!.map((t) => t.name)).toEqual(["web_search", "web_fetch"]);
     expect(JSON.stringify(bodies[2]!.messages)).toContain("No standard researched yet");
   });
 
-  it("as soon as serious work starts, the Coach researches the standard and the agent's calls go on", async () => {
+  it("as soon as serious work starts, the Referee researches the standard and the agent's calls go on", async () => {
     replies([{ type: "tool_use", id: "toolu_2", name: "run_cell", input: { cell: 1 } }], RESEARCH);
     const reply = await (
       await POST(new Request("https://x/api/agent", { method: "POST", body: JSON.stringify({ request: "Train a model", language: "python", title: "T", note: "", steps: [], live: true, transcript: RAN, results: [{ id: "toolu_1", text: "ok" }], noteId: "11111111-1111-4111-8111-111111111111" }) }))
     ).json();
     expect(reply.calls).toMatchObject([{ tool: "run_cell" }]);
-    expect(reply.message).toContain("**The Coach researched the standard**");
+    expect(reply.message).toContain("**The Referee researched the standard**");
     expect(bodies).toHaveLength(2);
   });
 
   it("the grade is the sum of its parts, and a weak result is never accepted", () => {
-    const v = readCoach(JSON.stringify({ scores: { request: 20, validity: 25, result: 15, rigor: 15, evidence: 15 }, verdict: "accept" }))!;
+    const v = readReferee(JSON.stringify({ scores: { request: 20, validity: 25, result: 15, rigor: 15, evidence: 15 }, verdict: "accept" }))!;
     expect(v.score).toBe(90);
     expect(v.verdict).toBe("revise"); // result 15 is below the standard's bar
-    const w = readCoach(JSON.stringify({ scores: { request: 20, validity: 99, result: 20, rigor: 15, evidence: 15 }, verdict: "accept", score: 40 }))!;
+    const w = readReferee(JSON.stringify({ scores: { request: 20, validity: 99, result: 20, rigor: 15, evidence: 15 }, verdict: "accept", score: 40 }))!;
     expect(w.score).toBe(95); // parts are capped and added up; a stated total doesn't count
     expect(w.verdict).toBe("accept");
   });
@@ -191,14 +191,14 @@ describe("the Coach", () => {
     expect(again).toContain("## Notes\n- x");
   });
 
-  it("ask_coach is answered on the server in the same step, and the agent goes on", async () => {
-    replies([{ type: "tool_use", id: "toolu_q", name: "ask_coach", input: { question: "What val loss is good on Tiny Shakespeare?" } }], [{ type: "text", text: "About 1.47 char-level (nanoGPT)." }], [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "x" } }]);
+  it("ask_referee is answered on the server in the same step, and the agent goes on", async () => {
+    replies([{ type: "tool_use", id: "toolu_q", name: "ask_referee", input: { question: "What val loss is good on Tiny Shakespeare?" } }], [{ type: "text", text: "About 1.47 char-level (nanoGPT)." }], [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "x" } }]);
     const reply = await (await post(RAN)).json();
     expect(JSON.stringify(bodies[1]!.system)).toContain("It asks you a question");
-    expect(JSON.stringify(bodies[2]!.messages.at(-1))).toContain("COACH ANSWER: About 1.47");
+    expect(JSON.stringify(bodies[2]!.messages.at(-1))).toContain("REFEREE ANSWER: About 1.47");
     expect(reply.calls).toMatchObject([{ tool: "edit_cell" }]);
-    expect(reply.message).toContain("**Asked the Coach:**");
-    expect(coachRounds(reply.turns)).toBe(0); // an answer isn't a rejection
+    expect(reply.message).toContain("**Asked the Referee:**");
+    expect(refereeRounds(reply.turns)).toBe(0); // an answer isn't a rejection
   });
 });
 
@@ -214,24 +214,51 @@ describe("the experiment's memory", () => {
   });
 });
 
-describe("the Coach as the web app draws it", () => {
+describe("the Referee as the web app draws it", () => {
   it("reads back its own lines: research and each kind of grade, with their parts", () => {
-    const r = coachView(researchLine({ lookups: 14, kept: true, target: "About 0.98 CV accuracy (sklearn docs).", sources: [SRC, "https://scikit-learn.org/stable/x.html"] }))!;
+    const r = refereeView(researchLine({ lookups: 14, kept: true, target: "About 0.98 CV accuracy (sklearn docs).", sources: [SRC, "https://scikit-learn.org/stable/x.html"] }))!;
     expect(r).toEqual({ kind: "research", lookups: 14, kept: true, target: "About 0.98 CV accuracy (sklearn docs).", sources: [SRC, "https://scikit-learn.org/stable/x.html"] });
-    const v = readCoach(JSON.stringify({ scores: { request: 20, validity: 24, result: 22, rigor: 12, evidence: 15 }, verdict: "accept", standard: "0.98 (https://x.org)" }))!;
-    expect(coachView(coachLine(v, false))).toEqual({ kind: "grade", score: 93, state: "accepted", parts: [{ name: "request", got: 20, most: 20 }, { name: "validity", got: 24, most: 25 }, { name: "result", got: 22, most: 25 }, { name: "rigor", got: 12, most: 15 }, { name: "evidence", got: 15, most: 15 }], text: "0.98 (https://x.org)" });
-    const back = readCoach(JSON.stringify({ scores: { request: 10, validity: 20, result: 5, rigor: 5, evidence: 10 }, verdict: "revise", problems: ["far below 0.98"] }))!;
-    expect(coachView(coachLine(back, false))).toMatchObject({ kind: "grade", score: 50, state: "sent back", text: "far below 0.98." });
-    expect(coachView(coachLine({ ...back, guide: "plan" }, false))).toMatchObject({ state: "coaching" });
-    expect(coachView(coachLine(back, true))).toMatchObject({ state: "short" });
-    expect(coachView("**Coach · couldn't review this time.** Ask again to have it reviewed.")).toEqual({ kind: "note", text: "couldn't review this time. Ask again to have it reviewed." });
+    const v = readReferee(JSON.stringify({ scores: { request: 20, validity: 24, result: 22, rigor: 12, evidence: 15 }, verdict: "accept", standard: "0.98 (https://x.org)" }))!;
+    expect(refereeView(refereeLine(v, false))).toEqual({ kind: "grade", score: 93, state: "accepted", parts: [{ name: "request", got: 20, most: 20 }, { name: "validity", got: 24, most: 25 }, { name: "result", got: 22, most: 25 }, { name: "rigor", got: 12, most: 15 }, { name: "evidence", got: 15, most: 15 }], text: "0.98 (https://x.org)" });
+    const back = readReferee(JSON.stringify({ scores: { request: 10, validity: 20, result: 5, rigor: 5, evidence: 10 }, verdict: "revise", problems: ["far below 0.98"] }))!;
+    expect(refereeView(refereeLine(back, false))).toMatchObject({ kind: "grade", score: 50, state: "sent back", text: "far below 0.98." });
+    expect(refereeView(refereeLine({ ...back, guide: "plan" }, false))).toMatchObject({ state: "guiding" });
+    expect(refereeView(refereeLine(back, true))).toMatchObject({ state: "short" });
+    expect(refereeView("**Referee · couldn't review this time.** Ask again to have it reviewed.")).toEqual({ kind: "note", text: "couldn't review this time. Ask again to have it reviewed." });
   });
 
-  it("splits an answer into Markdown and the Coach's cards, keeping the rest as it was", () => {
-    const text = `Done: 0.96.\n\n- one\n- two\n\n${researchLine({ lookups: 3, kept: false, target: "0.98", sources: [SRC] })}\n\nMore text.\n\n**Coach · 91/100 · accepted.** Fine.`;
-    const pieces = withCoachViews(text);
+  it("splits an answer into Markdown and the Referee's cards, keeping the rest as it was", () => {
+    const text = `Done: 0.96.\n\n- one\n- two\n\n${researchLine({ lookups: 3, kept: false, target: "0.98", sources: [SRC] })}\n\nMore text.\n\n**Referee · 91/100 · accepted.** Fine.`;
+    const pieces = withRefereeViews(text);
     expect(pieces.map((p) => p.kind)).toEqual(["markdown", "research", "markdown", "grade"]);
     expect(pieces[0]).toEqual({ kind: "markdown", text: "Done: 0.96.\n\n- one\n- two" });
-    expect(withCoachViews("Just **bold** text.")).toEqual([{ kind: "markdown", text: "Just **bold** text." }]);
+    expect(withRefereeViews("Just **bold** text.")).toEqual([{ kind: "markdown", text: "Just **bold** text." }]);
+  });
+});
+
+describe("Referee: notes and runs from before the rename", () => {
+  it("still draws the old Coach lines", () => {
+    const g = refereeView("**Coach · 90/100 · accepted.** (request 18/20 · validity 23/25 · result 22/25 · rigor 13/15 · evidence 14/15) Fine.");
+    expect(g).toMatchObject({ kind: "grade", score: 90, state: "accepted" });
+    expect(refereeView("**Coach · 60/100 · coaching it through.** Weak.")).toMatchObject({ kind: "grade", state: "guiding" });
+    expect(refereeView('**The Coach researched the standard** (12 web lookups, kept in "Assistant memory"). Target: 0.97')).toMatchObject({ kind: "research", lookups: 12, kept: true });
+  });
+  it("reads and replaces a standards card kept under the old heading", () => {
+    const old = "intro\n\n## Standards (Coach research)\nline one\n- Task: x\n- Target here: y\n\n## Learned\n- z";
+    expect(standardsIn(old)).toContain("- Target here: y");
+    const next = withStandards(old, "## Standards (Referee research)\nnew\n- Task: a\n- Target here: b", "intro");
+    expect(next).toContain("## Standards (Referee research)");
+    expect(next).not.toContain("Coach research");
+    expect(next).toContain("## Learned");
+  });
+});
+
+describe("Referee: rounds counted across the rename", () => {
+  it("counts reviews that started with the old head", () => {
+    const t = [
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "COACH REVIEW 1/6: 60/100" }] },
+      { role: "user", content: [{ type: "text", text: `${REFEREE_HEAD} 2/6: 70/100` }] },
+    ];
+    expect(refereeRounds(t as never)).toBe(2);
   });
 });

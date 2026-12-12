@@ -3,7 +3,7 @@
 // that experiment and keeps up to date with update_memory, and the user reads and edits like any other
 // note, on the web and on Android. What it holds: the experiment's goal and constraints as the user
 // gave them, their preferences for it, and lessons from its runs (what worked, what failed, the
-// standard the Coach pointed to). The server reads and writes it (lib/server/memory.ts).
+// standard the Referee pointed to). The server reads and writes it (lib/server/memory.ts).
 
 export const MEMORY_TITLE = "Assistant memory";
 /** The most the memory may hold: it goes into every request, so it stays short. */
@@ -22,7 +22,7 @@ export function memorySection(text: string | null): string {
   const body = (text ?? "").trim();
   return [
     `Memory: this experiment's "${MEMORY_TITLE}" sub-note is your standing memory across requests in it, and the user can read and edit it. Follow what it says; it overrides your defaults (but not safety or honesty).`,
-    "When you learn something that will matter in later requests on this experiment (a preference or correction from the user, its data and setup, an approach that worked or failed and its numbers, a standard the Coach pointed you to), call update_memory with one short line. Remove a line that turned out wrong (its exact text in remove). Never store secrets, keys or one-off details.",
+    "When you learn something that will matter in later requests on this experiment (a preference or correction from the user, its data and setup, an approach that worked or failed and its numbers, a standard the Referee pointed you to), call update_memory with one short line. Remove a line that turned out wrong (its exact text in remove). Never store secrets, keys or one-off details.",
     body ? `The memory now:\n<memory>\n${body.slice(0, MEMORY_MAX_CHARS)}\n</memory>` : "The memory is empty so far.",
   ].join("\n");
 }

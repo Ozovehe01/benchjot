@@ -34,7 +34,7 @@ type ModelStyle = {
   readonly timeoutMs?: number;
   /** Not counted against the user's daily requests (the app's own small checks). */
   readonly uncounted?: boolean;
-  /** Asked of AI.coachModel instead (the Coach), at twice Sonnet's rates. */
+  /** Asked of AI.refereeModel instead (the Referee), at twice Sonnet's rates. */
   readonly heavy?: boolean;
 };
 const EXACT: ModelStyle = { effort: "low", maxTokens: FIX_LIMITS.maxReplyTokens };
@@ -208,7 +208,7 @@ function fromClaude(model: AiModel, msg: Anthropic.Beta.BetaMessage): { content:
   return { content, calls, stop: msg.stop_reason, credits: creditsFor(model, msg.usage ?? {}), turn };
 }
 
-/** The coach model costs twice Sonnet's rates (input, output, cache): its credits are doubled. */
+/** The referee model costs twice Sonnet's rates (input, output, cache): its credits are doubled. */
 function priced<T extends { credits: number }>(style: ModelStyle, r: T): T {
   if (style.heavy) r.credits *= 2;
   return r;
@@ -299,7 +299,7 @@ async function askOnce(model: AiModel, system: string, messages: Anthropic.Beta.
   const sonnet = model === "sonnet" || !!style.heavy;
   return api.beta.messages.create(
     {
-      model: style.heavy ? AI.coachModel : AI.models[model],
+      model: style.heavy ? AI.refereeModel : AI.models[model],
       max_tokens: style.maxTokens,
       system: system ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : undefined,
       messages,

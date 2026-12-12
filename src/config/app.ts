@@ -13,8 +13,8 @@ export const AI = {
   perDay: 70,
   creditsPerMonth: 1_000,
   models: { sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" },
-  /** The Coach's model (lib/ai/coach.ts): the strongest one, priced at twice Sonnet's rates. Not offered to choose. */
-  coachModel: "claude-opus-5-5",
+  /** The Referee's model (lib/ai/referee.ts): the strongest one, priced at twice Sonnet's rates. Not offered to choose. */
+  refereeModel: "claude-opus-5-5",
   defaultModel: "sonnet",
   prices: { sonnet: [2, 10, 2.5, 0.1], haiku: [0.1, 0.5, 0.125, 0.01] },
 } as const;

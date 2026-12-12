@@ -11,7 +11,7 @@ import { cn } from "@/lib/ui/format";
 import { StaticCode } from "../code/static-code";
 import { IconCheck, IconChevron, IconCopy, IconMic, IconSend, IconStop, IconTrash, IconUndo, IconX, Notice, Spinner } from "../ui";
 import { Markdown } from "../ui/markdown";
-import { WithCoach } from "./coach-card";
+import { WithReferee } from "./referee-card";
 import { useApplyProposal } from "./proposal-context";
 import { removeDataset } from "@/lib/data/datasets";
 
@@ -215,7 +215,7 @@ export function PlanList({ plan, working = false }: { plan: AgentPlan; working?:
 export function Narration({ text }: { text: string }) {
   return (
     <div className="break-words text-sm leading-relaxed text-muted [&_.prose-notes]:text-muted">
-      <WithCoach text={text} />
+      <WithReferee text={text} />
     </div>
   );
 }
@@ -223,7 +223,7 @@ export function Narration({ text }: { text: string }) {
 export function Reply({ text }: { text: string }) {
   return (
     <div className="break-words text-[15px] leading-relaxed text-fg">
-      <WithCoach text={text} />
+      <WithReferee text={text} />
     </div>
   );
 }
