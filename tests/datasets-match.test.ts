@@ -33,7 +33,15 @@ describe("savesIn: the names a cell saves to the library", () => {
   });
   it("skips names it can't know before the run, and invalid ones", async () => {
     const { savesIn } = await import("@/lib/run/datasets-match");
-    expect(savesIn(`save_data(path)\nsave_data(f"{m}.h5")\nsave_data("no extension")`)).toEqual([]);
+    expect(savesIn(`save_data(f"{m}.h5")\nsave_data("no extension")`)).toEqual([]);
+  });
+  it("a name held in a variable: every quoted file name in the cell gets a slot (the Assistant's loop, 2026-12-12)", async () => {
+    const { savesIn, DATA_PER_RUN } = await import("@/lib/run/datasets-match");
+    const loop = `base = "https://zenodo.org/api/records/7368936/files/"\nfor n in ["N87_ambient_temperature.csv", "N87_variable_temperature.csv"]:\n    urllib.request.urlretrieve(base + n + "/content", n)\n    save_data(n)`;
+    expect(savesIn(loop)).toEqual(["N87_ambient_temperature.csv", "N87_variable_temperature.csv"]);
+    expect(savesIn(`out = 'results/clean.parquet'\nsave_data(out)`)).toEqual(["clean.parquet"]);
+    expect(savesIn(`save_data(path)`)).toEqual([]);
+    expect(savesIn(`save_data(p)\n` + Array.from({ length: 20 }, (_, i) => `"f${i}.csv"`).join("\n"))).toHaveLength(DATA_PER_RUN);
   });
 });
 

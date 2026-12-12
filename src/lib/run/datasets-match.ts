@@ -33,19 +33,25 @@ export function cleanDataName(name: string): string {
 /**
  * The library names a cell saves with save_data(...) (bj_capture): the quoted name it's given
  * (`name="x.h5"`, else the file's own name when it's a plain quoted path), valid names only, at
- * most DATA_PER_RUN. A server run gets an upload slot for each before it starts.
+ * most DATA_PER_RUN. A server run gets an upload slot for each before it starts. When a call's name
+ * is a variable (`for n in ["a.csv", "b.csv"]: save_data(n)`, `out = "r.csv"; save_data(out)`),
+ * every other quoted file name in the cell gets a slot too, so the name it holds at run time has one.
  */
 export function savesIn(code: string): string[] {
   const out = new Set<string>();
+  let variable = false;
+  const add = (raw: string) => {
+    const name = raw.split(/[\\/]/).pop() ?? "";
+    if (validDataName(name) && out.size < DATA_PER_RUN) out.add(name);
+  };
   for (const m of code.matchAll(/\bsave_data\(([^)]*)\)/g)) {
     const args = m[1] ?? "";
     const named = /\bname\s*=\s*["']([^"']+)["']/.exec(args);
     const first = /^\s*["']([^"']+)["']/.exec(args);
     const raw = named?.[1] ?? first?.[1];
-    if (!raw) continue;
-    const name = raw.split(/[\\/]/).pop() ?? "";
-    if (validDataName(name)) out.add(name);
-    if (out.size >= DATA_PER_RUN) break;
+    if (raw) add(raw);
+    else if (/^\s*[A-Za-z_]/.test(args)) variable = true;
   }
+  if (variable) for (const m of code.matchAll(/(?<![fF])["']([^"'\n{}]+)["']/g)) add(m[1]!);
   return [...out];
 }
