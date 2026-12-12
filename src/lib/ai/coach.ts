@@ -56,11 +56,40 @@ export interface CoachVerdict {
 }
 
 /** The Coach's JSON reply, read leniently (the first {...} in it); null when it isn't one. */
+/** The last JSON object in the text that has a score (the Coach may write, quote code or cite around it). */
+function verdictJson(content: string): Record<string, unknown> | null {
+  let found: Record<string, unknown> | null = null;
+  for (let start = content.indexOf("{"); start >= 0; start = content.indexOf("{", start + 1)) {
+    let depth = 0;
+    let quoted = false;
+    for (let i = start; i < content.length; i++) {
+      const c = content[i];
+      if (quoted) {
+        if (c === "\\") i++;
+        else if (c === '"') quoted = false;
+      } else if (c === '"') quoted = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) {
+        try {
+          const j = JSON.parse(content.slice(start, i + 1)) as unknown;
+          if (j && typeof j === "object" && !Array.isArray(j) && "score" in j) {
+            found = j as Record<string, unknown>;
+            start = i; // past this object: one inside it is part of it
+          }
+        } catch {
+          // not JSON: the next "{" may start it
+        }
+        break;
+      }
+    }
+  }
+  return found;
+}
+
 export function readCoach(content: string): CoachVerdict | null {
-  const m = /\{[\s\S]*\}/.exec(content ?? "");
-  if (!m) return null;
+  const j = verdictJson(content ?? "");
+  if (!j) return null;
   try {
-    const j = JSON.parse(m[0]) as Record<string, unknown>;
     const score = Math.max(0, Math.min(100, Math.round(Number(j.score))));
     if (!Number.isFinite(score)) return null;
     const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, 8) : []);

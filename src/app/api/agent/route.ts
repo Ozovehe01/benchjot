@@ -138,14 +138,21 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
         }
       } else if (reply.finished && !reply.calls.length && uses.length === 1 && uses[0]!.name === "finish" && isSerious(all) && !late && round < MAX_COACH_ROUNDS) {
         const mentor = round >= REVIEW_ROUNDS;
-        const v = (await replyOf(
-          await askModel(session, "sonnet", "agent", { system: mentor ? `${COACH_RULES}\n${MENTOR_RULES}` : COACH_RULES, messages: [{ role: "user", content: coachDigest(input.request, all, reply.message) }] } as unknown as ClaudeChat, readCoach, COACH_STYLE, undefined, {
-            tools: [],
-            read: (content) => readCoach(content),
-            cut: () => null,
-          }),
-        )) as unknown as CoachVerdict | null;
-        if (!v) return done(); // the Coach couldn't answer: the work stands as it is
+        const review = async () =>
+          (await replyOf(
+            await askModel(session, "sonnet", "agent", { system: mentor ? `${COACH_RULES}\n${MENTOR_RULES}` : COACH_RULES, messages: [{ role: "user", content: coachDigest(input.request, all, reply.message) }] } as unknown as ClaudeChat, readCoach, COACH_STYLE, undefined, {
+              tools: [],
+              read: (content) => readCoach(content),
+              cut: () => null,
+            }),
+          )) as unknown as CoachVerdict | null;
+        // Once more when the first review can't be read (or failed), if there's time for it.
+        const v = (await review()) ?? (Date.now() - t0 < 170_000 ? await review() : null);
+        if (!v) {
+          // Said, not hidden: the work stands, but unreviewed.
+          console.warn("coach: no verdict");
+          return NextResponse.json({ ...reply, message: [...shown, reply.message, "**Coach · couldn't review this time.** Ask again to have it reviewed."].filter(Boolean).join("\n\n") });
+        }
         if (v.verdict === "accept") {
           return NextResponse.json({ ...reply, message: [...shown, reply.message, coachLine(v, false)].filter(Boolean).join("\n\n") });
         }

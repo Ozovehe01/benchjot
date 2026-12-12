@@ -70,6 +70,9 @@ describe("the Coach", () => {
   it("a score under the bar is never accepted, whatever the verdict says", () => {
     expect(readCoach(JSON.stringify({ score: 70, verdict: "accept" }))!.verdict).toBe("revise");
     expect(readCoach("not json")).toBeNull();
+    // Text, code and citations around the verdict don't hide it.
+    const around = `I checked {the standard} at https://x.org/a?b={c}.\n\n\`\`\`json\n${JSON.stringify({ score: 91, verdict: "accept", standard: "AUC {0.93}", problems: [], next: [], guide: "" })}\n\`\`\`\nSee {ref}.`;
+    expect(readCoach(around)).toMatchObject({ score: 91, verdict: "accept", standard: "AUC {0.93}" });
   });
 
   it("stops sending back after the last round, with the grade shown", async () => {
