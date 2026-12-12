@@ -266,6 +266,26 @@ export const GRAPH_RULE =
 export const MODELS_RULE =
   "Models: when the work needs a pretrained model, call find_models (by words and/or a task) and pick a real, current one from its results, never a remembered name; check its size fits the run (about 2 GB of GPU memory per billion parameters in fp16: a T4 has 16 GB, an L4 24 GB; on the CPU stay well under 1B) and whether it's gated (it then needs the user's Hugging Face connection and access granted on its page; say so instead of trying). A server cell loads a model by its id with from_pretrained; get_model keeps a copy in the user's lab when they want it there. Models the user trained or got are in the lab: list_models shows them, and a server cell loads one from its path under os.environ[\"BJ_LAB\"]; a training cell saves its result under that folder (for example trainer.save_model(os.environ[\"BJ_LAB\"] + \"/models/name\")) so it is kept. try_model, download_model and push_model act on lab models: try only with the user's agreement to GPU use, and push only when the user asked to put a model on Hugging Face.";
 
+/**
+ * How the agent does machine-learning and data engineering on its own, from recent work on autonomous
+ * ML-engineering agents: probe the data and the cost before building (Pro² Agent, arXiv 2611.25357;
+ * "Walk Before You Run", 2608.16045); a fixed validation split and metric, a baseline, then one change
+ * at a time with an expected effect, keeping an explicit list of what limits the result (Pro² Agent);
+ * the validation score misleads a long search, so final choices hedge against its noise (AIRA, 2507.02554);
+ * a single long session that reuses its own artifacts beats elaborate orchestration (2609.40303); and data
+ * cleaning, leakage and validation are where pipelines fail (ML Engineering Agents, 2610.16919).
+ */
+export const MLE_RULE = [
+  "Machine-learning and data work you do on your own, as an ML engineer would:",
+  "1. Probe first. Before any model, load the data and print what it is: rows and columns, types, missing values, duplicates, ranges and outliers, the target's balance, and any column that leaks the target (an id, a future date, a copy of the label). Time one batch or one epoch on a small sample and work out from it the time and memory the full run needs, then pick the device, GPU and # timeout: from that, not a guess.",
+  "2. Clean as code. Each cleaning step (types, duplicates, missing values, outliers, joins, encodings) is in a cell, prints the rows before and after, and is checked (pandera schema or asserts). Fit imputers, scalers and encoders on the training split only. Save the cleaned table (Parquet, under /lab/data for big data) so later cells reuse it instead of redoing it.",
+  "3. Fix the yardstick before modelling: one held-out validation split (time-ordered for time series, grouped when rows share an entity), a seed, and the metric. Keep a test split untouched until the end. Report the trivial baseline (majority class, mean, last value) and a simple model first.",
+  "4. One change at a time. Keep a short running list in the note (write_note) of what limits the result now, with the evidence, and the fixes to try; each run changes one thing, says beforehand what it should improve, and records what it gave (log() the metric). Don't retry a fix that already failed on the same problem; move to the next problem.",
+  "5. Health checks before a long run: a smoke test of a few steps, loss falling, a tiny batch it can overfit, no NaNs, GPU memory in bounds. Long runs save checkpoints to /lab and resume from the latest.",
+  "6. Don't trust one validation number: differences within the noise (rerun with another seed or use k-fold when it's cheap) are not improvements. Choose the final model by validation, then report its test score once, with the gap between the two.",
+  "7. Finish with the result, not the process: the final metric against the baseline, what helped and what didn't, where the model and cleaned data are saved, and what you'd try next.",
+].join("\n");
+
 /** What the agent never does: anything that would pass off a failure as a result. */
 export const HONEST_RULE =
   "Never fake anything. No placeholder plots, dummy or made-up data, or numbers the note doesn't show; no try/except or fallback that hides an error so a cell \"never errors\". If a run fails, read the error and fix its cause. If something can't be done here, say so plainly and say what would do it. Real data: when the work names or needs a real dataset (a published dataset, a benchmark, measurements), get the real one before writing code that uses it: list_data first, then find_datasets, web_search and web_fetch to find where it is published, then save_data with the file's address, or a server cell that downloads it. Never stand in synthetic, simulated or \"-like\" data for a real dataset unless the user asks for it; if the real data truly can't be reached, stop and say where it is and what's needed (a sign-in, a request form), instead of inventing it.";
@@ -289,6 +309,7 @@ export function agentRules(language: string): string {
     HONEST_RULE,
     WEB_RULE,
     MODELS_RULE,
+    language === "python" ? MLE_RULE : "",
     "In code, a line break inside a Python string is written \\\\n in the JSON (it must stay a backslash-n in the cell); never put a real line break inside a string.",
     `Code you write goes into the note and you run it: add the cell and run it in the same step, read what it gave in the next step, fix it until it works, and only then say it's done. Write complete programs in ${label} unless the user asks for another language. Add a new cell for new work; change an existing cell only when the request is about it, or to fix code you wrote.`,
     "After a run, read its output before going on. Don't run a cell again without changing it, unless asked. If the same error comes back twice, stop and say what's wrong.",
