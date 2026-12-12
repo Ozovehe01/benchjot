@@ -8,6 +8,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import type { NoteRef } from "@/lib/notes/links";
 import { remarkNoteLinks } from "@/lib/editor/remark-note-links";
+import { escapeCurrencyDollars } from "@/lib/editor/currency-dollars";
 import { noteBodyHref } from "@/lib/web/safe-next";
 
 /** Renders a note body. `notes` resolves [[note links]]: they open the note, or read muted if it's gone. */
@@ -30,7 +31,7 @@ export function Markdown({ children, notes = [] }: { children: string; notes?: r
           },
         }}
       >
-        {children}
+        {escapeCurrencyDollars(children)}
       </ReactMarkdown>
     </div>
   );

@@ -7,6 +7,7 @@ import { EXPORT_FORMATS, exportBaseName, toMarkdownZip, toNotebook, toWebPage, t
 import { saveBlob } from "@/lib/files/save-file";
 import { userMessage } from "@/lib/ui/user-message";
 import { TextButton, Notice } from "../ui";
+import { escapeCurrencyDollars } from "@/lib/editor/currency-dollars";
 
 export type ExportNoteHandle = { open: () => void };
 
@@ -19,7 +20,7 @@ async function markdownRenderer(): Promise<(md: string) => string> {
     import("remark-math"),
     import("rehype-katex"),
   ]);
-  return (md) => renderToStaticMarkup(<ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}>{md}</ReactMarkdown>);
+  return (md) => renderToStaticMarkup(<ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}>{escapeCurrencyDollars(md)}</ReactMarkdown>);
 }
 
 async function build(format: ExportFormat, note: ExportNote): Promise<{ name: string; blob: Blob }> {

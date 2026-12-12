@@ -139,11 +139,11 @@ function inline(text: string, from: number, end: number, mark: "marker" | "hide"
         continue;
       }
     }
-    // $math$: not $$, opener followed and closer preceded by non-space.
+    // $math$: not $$, opener followed and closer preceded by non-space, closer not followed by a digit ($4 and $5 is money).
     if (c === "$" && text[i + 1] !== "$" && text[i + 1] !== " " && i + 1 < end) {
       let j = text.indexOf("$", i + 1);
       while (j !== -1 && j < end && text[j - 1] === "\\") j = text.indexOf("$", j + 1);
-      if (j !== -1 && j < end && j > i + 1 && text[j - 1] !== " ") {
+      if (j !== -1 && j < end && j > i + 1 && text[j - 1] !== " " && !/\d/.test(text[j + 1] ?? "")) {
         push(i, i + 1, mark); push(i + 1, j, "math"); push(j, j + 1, mark);
         i = j + 1;
         continue;
