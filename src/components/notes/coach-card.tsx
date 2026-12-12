@@ -24,16 +24,40 @@ export function CoachCard({ view }: { view: CoachView }) {
   return <p className="rounded-lg border border-line bg-raise px-3.5 py-2.5 text-sm text-muted">{view.text}</p>;
 }
 
-/** example.org/path…, short enough for a chip. */
-function sourceLabel(url: string): string {
+/** "scikit-learn.org · cross_validation": the site and the page, short enough for a chip. */
+export function sourceLabel(url: string): string {
   try {
     const u = new URL(url);
-    const path = u.pathname.replace(/\/$/, "");
-    const tail = path.split("/").filter(Boolean).slice(-1)[0] ?? "";
-    return `${u.hostname.replace(/^www\./, "")}${tail ? `/…/${tail}` : ""}`.slice(0, 48);
+    const host = u.hostname.replace(/^www\./, "");
+    const page = (u.pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.(html?|php|aspx?)$/i, "");
+    return page ? `${host} · ${decodeURIComponent(page)}` : host;
   } catch {
-    return url.slice(0, 48);
+    return url;
   }
+}
+
+const URL_IN_TEXT = /\(?(https?:\/\/[^\s)]+[^\s).,;:])\)?/g;
+
+/** The text without its links, and the links: shown as chips under it, not as long URLs in it. */
+function splitSources(text: string): { text: string; sources: string[] } {
+  const sources: string[] = [];
+  const rest = text.replace(URL_IN_TEXT, (_m, u: string) => (sources.push(u), "")).replace(/\s+([.,;:])/g, "$1").replace(/\s{2,}/g, " ").trim();
+  return { text: rest, sources: [...new Set(sources)] };
+}
+
+function Sources({ urls }: { urls: readonly string[] }) {
+  if (!urls.length) return null;
+  return (
+    <ul aria-label="Sources" className="flex flex-wrap gap-1.5">
+      {urls.map((u) => (
+        <li key={u} className="min-w-0 max-w-full">
+          <a href={u} target="_blank" rel="noreferrer noopener" title={u} className="block max-w-[15rem] truncate rounded-md border border-line px-2 py-0.5 text-xs text-muted transition-colors hover:bg-tint hover:text-fg">
+            {sourceLabel(u)}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function ResearchCard({ view }: { view: Extract<CoachView, { kind: "research" }> }) {
@@ -47,23 +71,7 @@ function ResearchCard({ view }: { view: Extract<CoachView, { kind: "research" }>
         </p>
       </header>
       {view.target && <p className="text-sm leading-relaxed text-fg">{view.target}</p>}
-      {view.sources.length > 0 && (
-        <ul aria-label="Sources" className="flex flex-wrap gap-1.5">
-          {view.sources.map((u) => (
-            <li key={u} className="min-w-0">
-              <a
-                href={u}
-                target="_blank"
-                rel="noreferrer noopener"
-                title={u}
-                className="block max-w-[240px] truncate rounded-md border border-line px-2 py-0.5 text-xs text-muted transition-colors hover:bg-tint hover:text-fg"
-              >
-                {sourceLabel(u)}
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Sources urls={view.sources} />
     </section>
   );
 }
@@ -72,6 +80,7 @@ const STATE_LABEL = { accepted: "Accepted", "sent back": "Sent back", coaching: 
 
 function GradeCard({ view }: { view: Extract<CoachView, { kind: "grade" }> }) {
   const accepted = view.state === "accepted";
+  const said = splitSources(view.text);
   return (
     <section aria-label={`Coach review: ${view.score} out of 100, ${STATE_LABEL[view.state].toLowerCase()}`} className="space-y-3 rounded-lg border border-line bg-raise px-3.5 py-3">
       <header className="flex items-center justify-between gap-3">
@@ -94,9 +103,9 @@ function GradeCard({ view }: { view: Extract<CoachView, { kind: "grade" }> }) {
             return (
               <div key={p.name} className="contents">
                 <dt className="text-xs capitalize text-muted">{p.name}</dt>
-                <dd className="relative h-1 rounded-full bg-tint" aria-hidden>
-                  <span className={cn("absolute inset-y-0 left-0 rounded-full", low ? "bg-fail" : "bg-fg/70")} style={{ width: `${Math.min(100, (p.got / p.most) * 100)}%` }} />
-                  {p.name === "result" && <span title={`Needs ${RESULT_PASS}+`} className="absolute -top-1 h-3 w-px bg-faint" style={{ left: `${(RESULT_PASS / p.most) * 100}%` }} />}
+                <dd className="relative h-1.5 rounded-full bg-line" aria-hidden>
+                  <span className={cn("absolute inset-y-0 left-0 rounded-full", low ? "bg-fail" : "bg-fg/85")} style={{ width: `${Math.min(100, (p.got / p.most) * 100)}%` }} />
+                  {p.name === "result" && <span title={`Needs ${RESULT_PASS}+`} className="absolute -inset-y-1 w-0.5 rounded-full bg-fg/60 ring-2 ring-bg" style={{ left: `${(RESULT_PASS / p.most) * 100}%` }} />}
                 </dd>
                 <dd className="text-right text-xs tabular-nums text-muted">
                   <span className="sr-only">{p.name}: </span>
@@ -107,11 +116,12 @@ function GradeCard({ view }: { view: Extract<CoachView, { kind: "grade" }> }) {
           })}
         </dl>
       )}
-      {view.text && (
+      {said.text && (
         <div className="break-words text-sm leading-relaxed text-muted [&_.prose-notes]:text-muted">
-          <Markdown>{view.text}</Markdown>
+          <Markdown>{said.text}</Markdown>
         </div>
       )}
+      <Sources urls={said.sources} />
       {!accepted && <p className="text-xs text-faint">Passes at {COACH_PASS}, with the result {RESULT_PASS}+ of 25.</p>}
     </section>
   );

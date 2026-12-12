@@ -16,7 +16,7 @@ import { addDatasetFromUrl, listDatasets } from "@/lib/data/datasets";
 import { findDatasetsForAgent } from "@/lib/data/dataset-search";
 import { modelLab } from "@/lib/lab/client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { aiUsedText } from "@/lib/ai/budget";
+import { aiPerDay, aiUsedText } from "@/lib/ai/budget";
 import { agentSummary, hasChanges, keptChanges, runAgent, undoAgent, undoFromKept, type AgentNote, type AgentPlan, type AgentState, type AgentUndo, type AgentCheckpoint } from "@/lib/ai/agent";
 import { dropRun, keepRun, keptRun, LEAVING } from "@/lib/ai/agent-resume";
 import { ASSISTANT_HISTORY, ASSISTANT_LIMITS, ASSISTANT_SUGGESTIONS, followUps, headCut, assistantHistory, type AssistantAnswer, type LatestRun, type SavedTurn } from "@/lib/ai/assistant";
@@ -85,14 +85,14 @@ export function AssistantPanel({ noteId, open, onClose, latest, agentNote, stopC
   const sheet = useSheetSize(onClose);
   // The day's allowance, so a long request doesn't use it up unseen: this account's AI requests in
   // the last 24 hours (Benchjot's own count). Read on open and after each request.
-  const [aiUsed, setAiUsed] = useState<number | null>(null);
+  const [aiUsed, setAiUsed] = useState<{ used: number; perDay: number } | null>(null);
   const busy = runs.some((r) => r.state.status === "working");
   useEffect(() => {
     if (!open || busy) return;
     let live = true;
     fetch("/api/usage", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ ai_own_24h?: number }>) : null))
-      .then((u) => live && typeof u?.ai_own_24h === "number" && setAiUsed(u.ai_own_24h), () => {});
+      .then((r) => (r.ok ? (r.json() as Promise<{ ai_own_24h?: number; ai_extra_per_day?: number | null }>) : null))
+      .then((u) => live && typeof u?.ai_own_24h === "number" && setAiUsed({ used: u.ai_own_24h, perDay: aiPerDay(u.ai_extra_per_day) }), () => {});
     return () => void (live = false);
   }, [open, busy]);
   const working = runs.find((r) => r.state.status === "working");
@@ -677,7 +677,7 @@ function useSheetSize(onClose: () => void) {
 }
 
 /** Under the chat box: which model answers (change it right here, in Benchjot's own menu) and today's requests. */
-function ChatModel({ used }: { used: number | null }) {
+function ChatModel({ used }: { used: { used: number; perDay: number } | null }) {
   const [model, setModel] = useAiModel();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -720,7 +720,11 @@ function ChatModel({ used }: { used: number | null }) {
           </div>
         )}
       </div>
-      {used !== null && <span aria-live="polite">· {aiUsedText(used)}</span>}
+      {used !== null && (
+        <span aria-live="polite" title="Each step the Assistant takes counts as one request" className="whitespace-nowrap tabular-nums">
+          · {aiUsedText(used.used, used.perDay)}
+        </span>
+      )}
     </div>
   );
 }

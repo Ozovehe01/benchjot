@@ -13,6 +13,8 @@ export type UsageData = {
   ai_month_resets_at?: string;
   server_runs_24h?: number;
   ai_per_day?: number;
+  ai_extra_per_day?: number | null;
+  gpu_extra_per_day?: number | null;
   ai_credits_per_month?: number;
   gpu_runs_per_day?: number;
 };
@@ -55,13 +57,13 @@ export function Usage() {
       <Notice actions={[{ label: "Try again", onClick: () => setTries((n) => n + 1) }]}>Couldn’t load your usage. Check your connection.</Notice>
     );
   if (!u) return <Working label="Loading…" />;
-  const perDay = u.ai_per_day ?? AI.perDay;
+  const perDay = Math.max(u.ai_per_day ?? AI.perDay, u.ai_extra_per_day ?? 0);
   const used = u.ai_own_24h ?? 0;
   return (
     <div id="usage" className="scroll-mt-20 space-y-5">
       <Meter label="AI requests today" used={used} limit={perDay} note={used >= perDay && u.ai_oldest_at ? `Next one at ${time(u.ai_oldest_at)}` : "Each Assistant step, Fix or picture check is one"} />
       <Meter label="AI credits this month" used={u.ai_credits_month ?? 0} limit={u.ai_credits_per_month ?? 1000} note={u.ai_month_resets_at ? `Renews ${day(u.ai_month_resets_at)} · Haiku uses fewer` : undefined} />
-      <Meter label="GPU runs today" used={u.server_runs_24h ?? 0} limit={u.gpu_runs_per_day ?? 10} />
+      <Meter label="GPU runs today" used={u.server_runs_24h ?? 0} limit={Math.max(u.gpu_runs_per_day ?? 10, u.gpu_extra_per_day ?? 0)} />
     </div>
   );
 }

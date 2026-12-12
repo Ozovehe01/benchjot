@@ -6,7 +6,7 @@ import { retryWait, AGENT_PATIENCE, GRAPH_RULE, loopGuard, runReport, AGENT_TOOL
 import { endPosition } from "@/lib/notes/positions";
 import { AGENT_STYLE } from "@/config/app";
 import { noteGraph, noteParts, shownLabel } from "@/lib/ai/assistant";
-import { aiUsedText } from "@/lib/ai/budget";
+import { aiPerDay, aiUsedText } from "@/lib/ai/budget";
 import { codeHash } from "@/lib/run/last-run";
 
 const cell = (id: string, content: string): AgentCell => ({ id, language: "python", content, last_run: null, note_before: "", note_after: "" });
@@ -393,8 +393,13 @@ describe("step 1 of the context graph and the guardrails (20 Nov 2026, 2pm sessi
     expect(g.before([{ tool: "edit_cell", cell: 1, code: "lr=0.1" }])).toMatch(/set back to code it already had/);
   });
   it("the line under the composer says what's left of the day's requests", () => {
-    expect(aiUsedText(12)).toBe("58 of 70 AI requests left today · each step counts as one");
-    expect(aiUsedText(90)).toBe("0 of 70 AI requests left today · each step counts as one");
+    expect(aiUsedText(12)).toBe("58 of 70 AI requests left today");
+    expect(aiUsedText(70)).toBe("0 of 70 AI requests left today");
+    // Past the known limit: a larger allowance this client can't see, so never "0 left".
+    expect(aiUsedText(90)).toBe("90 AI requests used today");
+    expect(aiUsedText(90, aiPerDay(1000))).toBe("910 of 1000 AI requests left today");
+    expect(aiPerDay(null)).toBe(70);
+    expect(aiPerDay(20)).toBe(70);
   });
 });
 
