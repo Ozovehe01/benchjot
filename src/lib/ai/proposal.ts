@@ -79,5 +79,12 @@ export function withoutReplaceNote<R extends Pick<AgentReply, "calls" | "ids" | 
   };
 }
 
+/**
+ * Whether the request itself is the go-ahead ("go ahead", "no need to ask", "just do it", "on your own"):
+ * then the work starts at once, as it would after answering a proposal. The user said so; asking again would only stall it.
+ */
+export const goAhead = (request: string) =>
+  /\b(go ahead|go for it|no need to ask|(don'?t|do not|without) (ask|asking|check|checking)|just do it|do it (now|all)|start (now|right away)|proceed|on (your|its) own|by yourself|autonomously|without (me|my help|assistance))\b/i.test(request);
+
 /** Whether the user agreed to GPU use for this request: they answered a proposal (which says whether it needs one) or asked for a GPU. */
 export const gpuAgreed = (request: string, answered: boolean) => answered || /\bgpus?\b/i.test(request);

@@ -13,7 +13,7 @@ import { AGENT_TOOLS, agentMessages, agentRequest, agentRules, cutNativeReply, l
 import { AGENT_STYLE, ASSISTANT_LONG } from "@/config/app";
 import { CHECK, askModel, modelFrom, toClaude, type ClaudeChat } from "@/lib/server/llm";
 import { readBody, requireSession, type Session } from "@/lib/server/session";
-import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, gpuAgreed, proposalReply, readKind, readTextAsk, startsWork, withoutReplaceNote } from "@/lib/ai/proposal";
+import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, goAhead, gpuAgreed, proposalReply, readKind, readTextAsk, startsWork, withoutReplaceNote } from "@/lib/ai/proposal";
 import type { AgentReply } from "@/lib/ai/agent";
 import type { z } from "zod";
 
@@ -60,7 +60,7 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
     return propose ?? true;
   };
   // The first step of a request that doesn't answer a proposal: multi-step work is proposed first (proposal.ts).
-  const ask = !answersProposal(input.history) && (input.live ? !input.transcript?.length : !input.steps.length);
+  const ask = !answersProposal(input.history) && !goAhead(input.request) && (input.live ? !input.transcript?.length : !input.steps.length);
   if (!input.live) {
     // Native tool calling: the model acts through the tools (AGENT_TOOLS), never JSON in its text.
     const first = await askModel(session, modelFrom(request), "agent", agentMessages(input), read, AGENT_STYLE, { ...ASSISTANT_LONG, salvage: salvageAgentReply }, {

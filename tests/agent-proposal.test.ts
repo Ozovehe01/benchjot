@@ -150,3 +150,11 @@ describe("the daily allowance fails closed", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });
+
+describe("a request that is itself the go-ahead", () => {
+  it("starts at once when the user says go ahead or not to ask; anything else is proposed first", async () => {
+    const { goAhead } = await import("@/lib/ai/proposal");
+    for (const r of ["Go ahead, no need to ask. Train a GPT", "Just do it", "train it on your own without my help", "Don't ask, build it", "do it autonomously"]) expect(goAhead(r), r).toBe(true);
+    for (const r of ["Train a small GPT on Shakespeare", "Can you build a classifier?", "Ask me before running"]) expect(goAhead(r), r).toBe(false);
+  });
+});
