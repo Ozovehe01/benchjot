@@ -103,7 +103,7 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
   const coached = async (res: Response): Promise<Response> => {
     let asked = added;
     let current = res;
-    let shown: string[] = [];
+    const shown: string[] = [];
     let round = coachRounds(before);
     for (let hop = 0; hop < 10; hop++) {
       const reply = await replyOf(current);
