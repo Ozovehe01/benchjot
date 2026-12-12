@@ -43,6 +43,7 @@ const noteRef = z.string().trim().regex(/^n\d{1,2}$/i).transform((r) => r.toUppe
 const dataCalls = [
   z.object({ tool: z.literal("list_data") }),
   z.object({ tool: z.literal("save_data"), url: z.string().trim().min(1).max(2048), name: z.string().trim().max(120).default("") }),
+  z.object({ tool: z.literal("delete_data"), name: z.string().trim().min(1).max(120) }),
   z.object({ tool: z.literal("find_datasets"), query: z.string().trim().min(1).max(200) }),
 ] as const;
 const labPath = z.string().trim().min(1).max(400);
@@ -276,7 +277,7 @@ export function agentRules(language: string): string {
     "Ask before you build. A clear, specific instruction (\"run cell 2\", \"fix this error\", \"plot loss against epochs\", \"add a cell that loads iris.csv\") is done straight away. New work the user only names or describes (build a prototype, design or start an experiment, try a new method, an analysis, a model, a simulation) is not started yet: think it through as their research partner and answer first, with finish and nothing changed in the note. Say what you understand the goal to be; propose a short plan (what you'd build, which data, the method and the baseline to compare with, how you'd tell whether it worked, and whether it needs the server or a GPU); question an assumption that looks weak or a simpler way to test the idea; and ask the two or three questions whose answers change the design. Then wait. Start only when the user says go (\"yes\", \"go ahead\", \"do it\", or answers your questions), and build what was agreed. Also ask first before deleting a cell, replacing the note's text, or a long or GPU run the user didn't ask for. When you truly can't tell what a short request wants, ask one short question.",
     "A question gets an answer: call finish with it. Be direct and specific, with the numbers from the note.",
     "For work that takes more than one step, call set_plan in your first reply with two to five short steps (a few words each; the user sees them as a checklist), and tick it as you go: each time a step is finished, call set_plan with the same steps and done = how many are finished, in the same reply as your other calls. The user watches that checklist to follow the work.",
-    "You act only through your tools: add_cell, edit_cell, run_cell, delete_cell, write_note, replace_note, find_notes, read_note, ask_note, propose_change, list_data, save_data, find_datasets, find_models, list_models, get_model, try_model, download_model, push_model, set_plan, finish, and web_search and web_fetch for the web. Cells are numbered from 1 as the note shows them. Never write a tool call, JSON or code meant for a cell in your text.",
+    "You act only through your tools: add_cell, edit_cell, run_cell, delete_cell, write_note, replace_note, find_notes, read_note, ask_note, propose_change, list_data, save_data, delete_data, find_datasets, find_models, list_models, get_model, try_model, download_model, push_model, set_plan, finish, and web_search and web_fetch for the web. Cells are numbered from 1 as the note shows them. Never write a tool call, JSON or code meant for a cell in your text.",
     RUNTIME_RULE,
     WHERE_RULE,
     language === "python" ? OUTPUT_RULE : "",
@@ -320,6 +321,7 @@ export const AGENT_TOOLS = [
   tool("propose_change", "Proposes adding Markdown to another note's text. Nothing changes until the user taps Apply.", { note: str("The note's reference from find_notes, such as N2"), after: str("A line of that note's text, copied exactly, or empty for the end"), text: str("The Markdown to add") }, ["note", "after", "text"]),
   tool("list_data", "Lists the files in the user's Data library: datasets they uploaded or you saved. Any cell can open one by its name. Free.", {}, []),
   tool("save_data", "Downloads a file from a public https address (from the user or a search result) into the Data library, up to 50 MB, so every cell can open it by name. For files behind a sign-in or a script, download in a server cell instead.", { url: str("The file's https address"), name: str("Optional: the name to keep it under, with its extension, such as iris.csv; empty for the address's own") }, ["url", "name"]),
+  tool("delete_data", "Asks the user to delete a file from their Data library (when they ask, or when the library is full and a file must go to make room). Nothing is deleted until the user taps Delete. Give the exact name from list_data.", { name: str("The file's exact name in the Data library, such as old.csv") }, ["name"]),
   tool("find_datasets", "Searches public data platforms at once (Hugging Face, Zenodo, OpenML, Harvard Dataverse, figshare; no sign-in). Give words to list matching datasets, each with a ref such as zenodo:7267888; give a ref to get that dataset's files with the address of each, which you pass to save_data.", { query: str("Words to search for (a dataset's subject or name), or a ref from an earlier search such as hf:scikit-learn/iris") }, ["query"]),
   tool("find_models", "Searches Hugging Face's public models, most downloaded first: each with its id, task, size (parameters), downloads, and whether it's gated (access must be requested). Free.", { query: str("Words, such as qwen or bert; empty to browse a task"), task: str("Optional: a Hugging Face task such as text-generation, sentence-similarity, image-classification; empty for any") }, ["query", "task"]),
   tool("list_models", "Lists the models in the user's lab storage (/lab on the server): each with its path, kind and size. A server cell loads one from os.environ[\"BJ_LAB\"] + \"/\" + its path. Free.", {}, []),
@@ -692,7 +694,7 @@ export function notData(url: string, name = ""): boolean {
 }
 
 /** list_data and save_data. */
-async function dataCall(call: Extract<AgentCall, { tool: "list_data" | "save_data" | "find_datasets" }>, data: DataLibrary | undefined): Promise<{ result: string; action: AgentAction }> {
+async function dataCall(call: Extract<AgentCall, { tool: "list_data" | "save_data" | "delete_data" | "find_datasets" }>, data: DataLibrary | undefined): Promise<{ result: string; action: AgentAction }> {
   if (!data) return { result: "The Data library can't be reached here.", action: { text: "Data library not reachable", tone: "fail" } };
   if (call.tool === "list_data") {
     const files = await data.list();
@@ -719,6 +721,14 @@ async function dataCall(call: Extract<AgentCall, { tool: "list_data" | "save_dat
       const why = e instanceof Error ? e.message : "The search failed.";
       return { result: `Couldn't search for datasets: ${why}`, action: { text: "Dataset search failed", tone: "fail" } };
     }
+  }
+  if (call.tool === "delete_data") {
+    const file = (await data.list()).find((f) => f.name === call.name.trim());
+    if (!file) return { result: `There's no file "${call.name}" in the Data library: call list_data for the exact names.`, action: { text: `No ${call.name} in Data`, tone: "plain" } };
+    return {
+      result: `Asked the user to delete ${file.name} (${sizeText(file.size)}) from the Data library. Nothing is deleted until they tap Delete; say in your answer which file and why, and don't count on the space until they do.`,
+      action: { text: `Asked to delete ${file.name} from Data`, tone: "plain", detail: { kind: "delete_data", name: file.name, size: file.size } },
+    };
   }
   if (notData(call.url, call.name)) return { result: "That's a page, not a data file: the library is for datasets. Read pages and READMEs with web_fetch, and save the data files they point to.", action: { text: "Not a data file", tone: "plain" } };
   try {
@@ -822,7 +832,9 @@ export type ActionDetail =
   | { kind: "diff"; before: string; after: string }
   | { kind: "output"; text: string }
   | { kind: "text"; text: string }
-  | ({ kind: "proposal"; applied?: boolean } & NoteProposal);
+  | ({ kind: "proposal"; applied?: boolean } & NoteProposal)
+  /** A Data library file the agent asks to delete: removed only when the user taps Delete. */
+  | { kind: "delete_data"; name: string; size: number; deleted?: boolean };
 
 /** One thing done in the note, as the panel shows it: a line, whether it went well, the cell it is about, and what it looks like opened. */
 export interface AgentAction {
@@ -913,7 +925,7 @@ export function passingFailure(e: unknown): boolean {
  * clears within a minute or two is waited out [limitTries] times; and work that needs more than
  * AGENT_LIMITS.steps steps goes on (the oldest steps drop out of what's sent back) up to [maxSteps].
  */
-export const AGENT_PATIENCE = { waitsS: [5, 15, 30, 60], maxTries: 6, limitTries: 2, maxLimitWaitS: 120, maxSteps: 24 } as const;
+export const AGENT_PATIENCE = { waitsS: [5, 15, 30, 60], maxTries: 6, limitTries: 2, maxLimitWaitS: 120, maxSteps: 40 } as const;
 
 /** Seconds to wait before asking again, or null when waiting won't help (a refusal, a daily limit, Stop). */
 export function retryWait(e: unknown, attempt: number, limitTries: number): number | null {
@@ -1153,6 +1165,7 @@ function doingText(call: AgentCall): string {
   if (call.tool === "propose_change") return "Proposing a change…";
   if (call.tool === "list_data") return "Looking in your Data library…";
   if (call.tool === "save_data") return "Saving the file to Data…";
+  if (call.tool === "delete_data") return "Asking to delete a Data file…";
   if (call.tool === "find_datasets") return "Searching for datasets…";
   if (call.tool === "find_models") return "Searching Hugging Face for models…";
   if (call.tool === "list_models") return "Looking in your lab…";
@@ -1402,7 +1415,7 @@ async function notesCall(call: Extract<AgentCall, { tool: "find_notes" | "read_n
 export async function makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, signal: AbortSignal = new AbortController().signal, reach?: Reach): Promise<{ result: string; action: AgentAction }> {
   try {
     if (call.tool === "find_notes" || call.tool === "read_note" || call.tool === "ask_note" || call.tool === "propose_change") return await notesCall(call, reach, signal);
-    if (call.tool === "list_data" || call.tool === "save_data" || call.tool === "find_datasets") return await dataCall(call, note.data);
+    if (call.tool === "list_data" || call.tool === "save_data" || call.tool === "delete_data" || call.tool === "find_datasets") return await dataCall(call, note.data);
     if (call.tool === "find_models" || call.tool === "list_models" || call.tool === "get_model" || call.tool === "try_model" || call.tool === "download_model" || call.tool === "push_model") return await modelCall(call, note.models);
     if (call.tool === "add_cell" || call.tool === "edit_cell") {
       const smell = fakeSmell(call.code);

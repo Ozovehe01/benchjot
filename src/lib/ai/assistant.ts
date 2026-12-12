@@ -358,6 +358,8 @@ export const actionDetail = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), text: detailText }),
   // A change proposed to another note: applied only when the user taps Apply (`applied` then).
   z.object({ kind: z.literal("proposal"), noteId: z.uuid(), title: z.string().max(300), after: z.string().max(400), text: z.string().max(4_000), applied: z.boolean().optional() }),
+  // A Data library file the agent asked to delete: removed only when the user taps Delete (`deleted` then).
+  z.object({ kind: z.literal("delete_data"), name: z.string().max(120), size: z.number().int().min(0), deleted: z.boolean().optional() }),
 ]);
 
 /** How a request went, kept with its turn so the thread reads the same after a reload. */

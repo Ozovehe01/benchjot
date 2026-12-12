@@ -12,6 +12,7 @@ import { StaticCode } from "../code/static-code";
 import { IconCheck, IconChevron, IconCopy, IconMic, IconSend, IconStop, IconTrash, IconUndo, IconX, Notice, Spinner } from "../ui";
 import { Markdown } from "../ui/markdown";
 import { useApplyProposal } from "./proposal-context";
+import { removeDataset } from "@/lib/data/datasets";
 
 /** 41 s, or 7 min 16 s. */
 export const duration = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
@@ -48,13 +49,13 @@ export function ActivityRow({ action: a, onGoToCell }: { action: AgentAction; on
     <>
       <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">{mark}</span>
       <span className="min-w-0 flex-1 truncate">{a.text}</span>
-      {a.detail && a.detail.kind !== "proposal" && <IconChevron aria-hidden className={cn("size-3 shrink-0 text-faint transition-transform", open && "rotate-90")} />}
+      {a.detail && a.detail.kind !== "proposal" && a.detail.kind !== "delete_data" && <IconChevron aria-hidden className={cn("size-3 shrink-0 text-faint transition-transform", open && "rotate-90")} />}
     </>
   );
   const rowClass = "flex min-h-8 w-full items-center gap-2 rounded-md px-1 text-left font-mono text-xs text-muted";
   return (
     <div>
-      {(a.detail && a.detail.kind !== "proposal") || a.cellId ? (
+      {(a.detail && a.detail.kind !== "proposal" && a.detail.kind !== "delete_data") || a.cellId ? (
         <button type="button" aria-expanded={a.detail ? open : undefined} onClick={() => (a.detail ? setOpen((o) => !o) : onGoToCell(a.cellId!))} className={cn(rowClass, "transition-colors hover:bg-tint hover:text-fg")}>
           {line}
         </button>
@@ -62,7 +63,8 @@ export function ActivityRow({ action: a, onGoToCell }: { action: AgentAction; on
         <div className={rowClass}>{line}</div>
       )}
       {a.detail?.kind === "proposal" && <ProposalCard proposal={a.detail} />}
-      {open && a.detail && a.detail.kind !== "proposal" && (
+      {a.detail?.kind === "delete_data" && <DeleteDataCard name={a.detail.name} size={a.detail.size} />}
+      {open && a.detail && a.detail.kind !== "proposal" && a.detail.kind !== "delete_data" && (
         <div className="mb-2 ml-6 mt-1 space-y-1.5">
           <DetailView detail={a.detail} />
           {a.cellId && (
@@ -123,8 +125,46 @@ export function ProposalCard({ proposal }: { proposal: NoteProposal }) {
   );
 }
 
+/** A Data library file the Assistant asked to delete: gone only when the user taps Delete. */
+export function DeleteDataCard({ name, size }: { name: string; size: number }) {
+  const [state, setState] = useState<"idle" | "working" | "deleted" | "failed">("idle");
+  const mb = size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
+  return (
+    <div className="mb-2 ml-6 mt-1 space-y-2 rounded-lg border border-line bg-raise px-3 py-2.5">
+      <p className="text-xs text-muted">
+        Delete <span className="text-fg">{name}</span> ({mb}) from your Data library? Cells that open it by name will no longer find it.
+      </p>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={state === "working" || state === "deleted"}
+          onClick={async () => {
+            setState("working");
+            try {
+              await removeDataset(name);
+              setState("deleted");
+            } catch {
+              setState("failed");
+            }
+          }}
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-xs font-medium text-fg transition-colors hover:bg-tint disabled:opacity-60"
+        >
+          {state === "working" ? <span className="breathe size-2 rounded-full bg-fg" /> : state === "deleted" ? <IconCheck className="size-3.5 text-ok" /> : null}
+          {state === "deleted" ? "Deleted" : `Delete ${name}`}
+        </button>
+        {state === "failed" && (
+          <span role="alert" className="inline-flex items-center gap-1 text-xs text-fg">
+            <IconX className="size-3.5 text-fail" />
+            It couldn’t be deleted. Try again.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** A thing done, opened: the code it added, the change it made (a line diff), what a run gave, or the text it wrote. */
-export function DetailView({ detail }: { detail: Exclude<ActionDetail, { kind: "proposal" }> }) {
+export function DetailView({ detail }: { detail: Exclude<ActionDetail, { kind: "proposal" } | { kind: "delete_data" }> }) {
   const box = "max-h-[300px] overflow-auto rounded-lg border border-line bg-raise";
   if (detail.kind === "code") return <div className={cn(box, "px-3")}><StaticCode code={detail.code} language={detail.language} label="Code it added" /></div>;
   if (detail.kind === "text") return <div className={cn(box, "px-3 py-2 text-sm")}><Markdown>{detail.text}</Markdown></div>;

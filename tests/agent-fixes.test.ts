@@ -406,6 +406,18 @@ describe("the Data library tools", () => {
     expect(r.result).toContain("server cell");
     expect(r.action.tone).toBe("fail");
   });
+  it("delete_data never deletes: it asks, with a Delete card for a file that's there (2026-12-12)", async () => {
+    const { note } = fakeNote([]);
+    const saved: string[] = [];
+    note.data = { list: async () => [{ name: "old.csv", size: 3_200_000 }], save: async (url) => (saved.push(url), { name: "x", size: 1 }) };
+    const r = await makeCall({ tool: "delete_data", name: "old.csv" }, note, undo());
+    expect(r.action.detail).toEqual({ kind: "delete_data", name: "old.csv", size: 3_200_000 });
+    expect(r.result).toContain("Nothing is deleted until they tap Delete");
+    const missing = await makeCall({ tool: "delete_data", name: "nope.csv" }, note, undo());
+    expect(missing.action.detail).toBeUndefined();
+    expect(missing.result).toContain("list_data");
+    expect(saved).toEqual([]);
+  });
   it("where there is no library, it says so", async () => {
     const { note } = fakeNote([]);
     expect((await makeCall({ tool: "list_data" }, note, undo())).result).toBe("The Data library can't be reached here.");

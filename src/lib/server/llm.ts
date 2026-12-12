@@ -227,8 +227,8 @@ export function pairedMessages(messages: Anthropic.Beta.BetaMessageParam[]): Ant
  */
 export function webTools(model: AiModel): Anthropic.Beta.BetaToolUnion[] {
   return model === "sonnet"
-    ? [{ type: "web_search_20260209", name: "web_search", max_uses: 5 }, { type: "web_fetch_20260209", name: "web_fetch", max_uses: 5 }]
-    : [{ type: "web_search_20250305", name: "web_search", max_uses: 5 }, { type: "web_fetch_20250910", name: "web_fetch", max_uses: 5 }];
+    ? [{ type: "web_search_20260209", name: "web_search", max_uses: 10 }, { type: "web_fetch_20260209", name: "web_fetch", max_uses: 10 }]
+    : [{ type: "web_search_20250305", name: "web_search", max_uses: 10 }, { type: "web_fetch_20250910", name: "web_fetch", max_uses: 10 }];
 }
 
 /** Sonnet falls back on Anthropic's side when its safety check declines (server-side fallbacks); Haiku has none. */
