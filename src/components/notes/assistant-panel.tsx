@@ -84,16 +84,24 @@ export function AssistantPanel({ noteId, open, onClose, latest, agentNote, stopC
   const inset = useKeyboardInset();
   const sheet = useSheetSize(onClose);
   // The day's allowance, so a long request doesn't use it up unseen: this account's AI requests in
-  // the last 24 hours (Benchjot's own count). Read on open and after each request.
+  // the last 24 hours (Benchjot's own count).
   const [aiUsed, setAiUsed] = useState<{ used: number; perDay: number } | null>(null);
   const busy = runs.some((r) => r.state.status === "working");
+  // Read when the panel opens, again when a request ends, and every 30 s while one runs (each of
+  // its steps counts), so the line shows even when the panel opens mid-request.
   useEffect(() => {
-    if (!open || busy) return;
+    if (!open) return;
     let live = true;
-    fetch("/api/usage", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ ai_own_24h?: number; ai_extra_per_day?: number | null }>) : null))
-      .then((u) => live && typeof u?.ai_own_24h === "number" && setAiUsed({ used: u.ai_own_24h, perDay: aiPerDay(u.ai_extra_per_day) }), () => {});
-    return () => void (live = false);
+    const read = () =>
+      fetch("/api/usage", { cache: "no-store" })
+        .then((r) => (r.ok ? (r.json() as Promise<{ ai_own_24h?: number; ai_extra_per_day?: number | null }>) : null))
+        .then((u) => live && typeof u?.ai_own_24h === "number" && setAiUsed({ used: u.ai_own_24h, perDay: aiPerDay(u.ai_extra_per_day) }), () => {});
+    void read();
+    const timer = busy ? setInterval(read, 30_000) : undefined;
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
   }, [open, busy]);
   const working = runs.find((r) => r.state.status === "working");
   const note = useRef(agentNote);
