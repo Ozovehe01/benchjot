@@ -297,3 +297,15 @@ describe("Referee: sources read as the site and the page", () => {
     expect(sourceLabel("not a url")).toBe("not a url");
   });
 });
+
+describe("shorten", () => {
+  it("ends a long standard at a clause, never mid-word", async () => {
+    const { shorten } = await import("@/lib/ai/referee");
+    const long = "Exact match to reference figures; top pickup zones match the reference; credit-card tip about 22.64% of fare; schema and codes per the data dictionary " + "word ".repeat(60);
+    const out = shorten(long, 200);
+    expect(out.length).toBeLessThanOrEqual(200);
+    expect(out.endsWith("…")).toBe(true);
+    expect(out).toMatch(/(dictionary|word|fare)…$/);
+    expect(shorten("short", 200)).toBe("short");
+  });
+});

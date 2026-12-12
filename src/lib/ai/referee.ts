@@ -108,7 +108,7 @@ export function readReferee(content: string): RefereeVerdict | null {
     // Accepted only on its own word, with the sum at the bar and the result near the standard: the
     // parts are added here, so a generous total can't hide a weak result.
     const verdict = j.verdict === "accept" && score >= REFEREE_PASS && (!parts || parts.result >= RESULT_PASS) ? "accept" : "revise";
-    return { score, verdict, standard: String(j.standard ?? "").trim().slice(0, 600), problems: list(j.problems), next: list(j.next), guide: String(j.guide ?? "").trim().slice(0, 6_000), ...(parts ? { parts } : {}) };
+    return { score, verdict, standard: shorten(String(j.standard ?? "").trim(), 600), problems: list(j.problems), next: list(j.next), guide: String(j.guide ?? "").trim().slice(0, 6_000), ...(parts ? { parts } : {}) };
   } catch {
     return null;
   }
@@ -129,6 +129,15 @@ export function refereeRounds(transcript: readonly LiveMessage[]): number {
   let n = 0;
   for (const m of transcript) if (m.role === "user") for (const b of blocks(m)) if ((b.type === "tool_result" && isReview(text(b.content))) || (b.type === "text" && isReview(String(b.text ?? "")))) n++;
   return n;
+}
+
+/** At most `n` characters, ended at a sentence or clause (else a word) with "…", never mid-word. */
+export function shorten(s: string, n: number): string {
+  if (s.length <= n) return s;
+  const head = s.slice(0, n - 1);
+  const clause = Math.max(head.lastIndexOf(". "), head.lastIndexOf("; "));
+  const cut = clause >= n * 0.6 ? clause + 1 : head.lastIndexOf(" ");
+  return `${head.slice(0, cut > 0 ? cut : n - 1).replace(/[\s,;:]+$/, "")}…`;
 }
 
 const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.floor(n * 0.4))}\n…[cut]…\n${s.slice(-Math.floor(n * 0.6))}`);
