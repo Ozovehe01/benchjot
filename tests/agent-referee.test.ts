@@ -11,7 +11,7 @@ vi.mock("@/lib/server/session", () => ({
   readBody: async (request: Request, parse: (v: unknown) => { success: boolean; data?: unknown }) => parse(await request.json()).data,
 }));
 import { POST } from "@/app/api/agent/route";
-import { REFEREE_HEAD, MAX_REFEREE_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, refereeDigest, refereeLine, refereeRounds, refereeView, isSerious, readReferee, readStandards, researchLine, isWriteUp, standardsIn, withRefereeViews, withStandards } from "@/lib/ai/referee";
+import { REFEREE_HEAD, MAX_REFEREE_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, refereeDigest, refereeLine, refereeRounds, refereeView, isSerious, readReferee, readStandards, researchLine, isWriteUp, sourceLabel, standardsIn, withRefereeViews, withStandards } from "@/lib/ai/referee";
 import { MEMORY_INTRO, editMemory, memorySection } from "@/lib/ai/memory";
 
 const realFetch = globalThis.fetch;
@@ -91,7 +91,7 @@ describe("the Referee", () => {
     expect((bodies[2] as { model?: string }).model).toBe("claude-opus-5-5");
     expect(bodies[2]!.tools).toBeUndefined();
     expect(JSON.stringify(bodies[2]!.messages)).toContain("val loss 5.23, train 1.06");
-    expect(JSON.stringify(bodies[2]!.messages)).toContain(`Known result: val loss 1.47 (6 layers, 384 wide) (${SRC})`);
+    expect(JSON.stringify(bodies[2]!.messages)).toContain(`Known result: val loss 1.47 (6 layers, 384 wide) ([github.com · nanoGPT](${SRC}))`);
     // The agent got the review as its finish call's result, and the turns keep it for the next step.
     const answer = bodies[3]!.messages.at(-1)!;
     expect(JSON.stringify(answer)).toContain(`"tool_use_id":"toolu_f"`);
@@ -287,5 +287,13 @@ describe("Referee research: only pages it read, primary sources first", () => {
     expect(only.sources).toEqual([BLOG]);
     expect(isWriteUp(BLOG)).toBe(true);
     expect(isWriteUp(DOCS)).toBe(false);
+  });
+});
+
+describe("Referee: sources read as the site and the page", () => {
+  it("labels a URL as host · page, without www or the file extension", () => {
+    expect(sourceLabel("https://www.scikit-learn.org/stable/modules/cross_validation.html")).toBe("scikit-learn.org · cross_validation");
+    expect(sourceLabel("https://arxiv.org/")).toBe("arxiv.org");
+    expect(sourceLabel("not a url")).toBe("not a url");
   });
 });

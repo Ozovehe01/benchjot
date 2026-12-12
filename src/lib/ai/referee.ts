@@ -209,6 +209,18 @@ export function isWriteUp(url: string): boolean {
   }
 }
 
+/** "scikit-learn.org · cross_validation": the site and the page, short enough for a chip. */
+export function sourceLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "");
+    const page = (u.pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.(html?|php|aspx?)$/i, "");
+    return page ? `${host} · ${decodeURIComponent(page)}` : host;
+  } catch {
+    return url;
+  }
+}
+
 const URL_RE = /https?:\/\/[^\s"'<>)\]}]+/g;
 const cleanUrl = (u: string) => u.replace(/[.,;:]+$/, "");
 
@@ -255,7 +267,8 @@ export function readStandards(content: string, turn: readonly unknown[]): Standa
     `Researched ${new Date().toISOString().slice(0, 10)} by the Referee (${lookups} web lookups). Edit or correct it: the agent aims at it and the Referee grades against it.`,
     j.task ? `- Task: ${String(j.task).replace(/\s+/g, " ").trim()}` : "",
     target ? `- Target here: ${target}` : "",
-    ...marks.map((m) => `- Known result: ${m.result} (${m.source})`),
+    // A link that reads as the site and page, with the full URL kept in it (sources and the agent read it).
+    ...marks.map((m) => `- Known result: ${m.result} ([${sourceLabel(m.source)}](${m.source}))`),
     ...list(j.methods).map((m) => `- Best methods: ${m}`),
     ...list(j.practice).map((m) => `- Practice: ${m}`),
     ...list(j.pitfalls).map((m) => `- Pitfall: ${m}`),

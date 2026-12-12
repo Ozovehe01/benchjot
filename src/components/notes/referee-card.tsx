@@ -2,9 +2,9 @@
 // The Referee in the Assistant's answer (lib/ai/referee.ts): the standard it researched, with its sources,
 // and each grade with its parts against the bar. The server sends them as plain lines (every app can
 // show those); here they're read back and drawn. Presentational only.
-import { REFEREE_PASS, RESULT_PASS, withRefereeViews, type RefereeView } from "@/lib/ai/referee";
+import { REFEREE_PASS, RESULT_PASS, sourceLabel, withRefereeViews, type RefereeView } from "@/lib/ai/referee";
 import { cn } from "@/lib/ui/format";
-import { IconCheck } from "../ui";
+import { IconCheck, IconX } from "../ui";
 import { Markdown } from "../ui/markdown";
 
 /** Markdown with the Referee's lines drawn as cards. */
@@ -22,18 +22,6 @@ export function RefereeCard({ view }: { view: RefereeView }) {
   if (view.kind === "research") return <ResearchCard view={view} />;
   if (view.kind === "grade") return <GradeCard view={view} />;
   return <p className="rounded-lg border border-line bg-raise px-3.5 py-2.5 text-sm text-muted">{view.text}</p>;
-}
-
-/** "scikit-learn.org · cross_validation": the site and the page, short enough for a chip. */
-export function sourceLabel(url: string): string {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace(/^www\./, "");
-    const page = (u.pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.(html?|php|aspx?)$/i, "");
-    return page ? `${host} · ${decodeURIComponent(page)}` : host;
-  } catch {
-    return url;
-  }
 }
 
 const URL_IN_TEXT = /\(?(https?:\/\/[^\s)]+[^\s).,;:])\)?/g;
@@ -86,8 +74,9 @@ function GradeCard({ view }: { view: Extract<RefereeView, { kind: "grade" }> }) 
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs">
           <h3 className="font-medium text-fg">Referee</h3>
-          <span className={cn("inline-flex items-center gap-1", accepted ? "text-ok" : view.state === "guiding" ? "text-muted" : "text-fail")}>
-            {accepted ? <IconCheck className="size-3.5" /> : <span aria-hidden className="size-1.5 rounded-full bg-current" />}
+          {/* Colour on the mark only, as everywhere: the words stay readable text. */}
+          <span className="inline-flex items-center gap-1 text-fg">
+            {accepted ? <IconCheck className="size-3.5 text-ok" /> : view.state === "guiding" ? <span aria-hidden className="size-1.5 rounded-full bg-muted" /> : <IconX className="size-3.5 text-fail" />}
             {STATE_LABEL[view.state]}
           </span>
         </div>

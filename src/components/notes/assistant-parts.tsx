@@ -2,6 +2,7 @@
 // The Assistant's pieces as the panel draws them: the user's message, the plan, what it did in the note,
 // its narration and answer, the action buttons and the composer. Presentational only (no data access),
 // so the landing's showcase renders the very same components as the app (components/app/showcase.tsx).
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ActionDetail, AgentAction, AgentPlan, NoteProposal } from "@/lib/ai/agent";
 import { diffHunks, lineDiff } from "@/lib/ai/fix";
@@ -9,7 +10,7 @@ import { ASSISTANT_LIMITS } from "@/lib/ai/assistant";
 import { copyText } from "@/lib/ui/copy";
 import { cn } from "@/lib/ui/format";
 import { StaticCode } from "../code/static-code";
-import { IconCheck, IconChevron, IconCopy, IconMic, IconSend, IconStop, IconTrash, IconUndo, IconX, Notice, Spinner } from "../ui";
+import { IconCheck, IconChevron, IconCopy, IconDatabase, IconMic, IconPen, IconSend, IconStop, IconTrash, IconUndo, IconX, Notice, Spinner } from "../ui";
 import { Markdown } from "../ui/markdown";
 import { WithReferee } from "./referee-card";
 import { useApplyProposal } from "./proposal-context";
@@ -79,88 +80,146 @@ export function ActivityRow({ action: a, onGoToCell }: { action: AgentAction; on
   );
 }
 
+/** The frame the Assistant's asks share: a titled card, its body, and its buttons. */
+function AskCard({ label, icon, title, aside, children, actions }: { label: string; icon: React.ReactNode; title: React.ReactNode; aside?: React.ReactNode; children?: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <section aria-label={label} className="mb-2 ml-6 mt-1 overflow-hidden rounded-lg border border-line bg-raise">
+      <header className="flex min-w-0 items-center gap-2 px-3.5 pt-3 text-xs">
+        <span aria-hidden className="flex shrink-0 text-muted">{icon}</span>
+        <span className="min-w-0 truncate text-muted">{title}</span>
+        {aside && <span className="ml-auto shrink-0 text-faint">{aside}</span>}
+      </header>
+      {children && <div className="px-3.5 pt-2.5">{children}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 px-3.5 pb-3 pt-3">{actions}</div>}
+    </section>
+  );
+}
+
+const BUTTON = "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors disabled:opacity-60";
+
+/** How a failed tap says so, next to its button. */
+function TapFailed({ children }: { children: React.ReactNode }) {
+  return (
+    <span role="alert" className="inline-flex items-center gap-1 text-xs text-fg">
+      <IconX className="size-3.5 text-fail" />
+      {children}
+    </span>
+  );
+}
+
 /**
- * A change proposed to another note: what would be added and where, with Apply. Nothing changes there
- * until the user taps it; a second tap (or a reload) never adds it twice.
+ * A change proposed to another note: what would be added and where, shown as an insertion, with Apply.
+ * Nothing changes there until the user taps it; a second tap (or a reload) never adds it twice.
  */
 export function ProposalCard({ proposal }: { proposal: NoteProposal }) {
   const apply = useApplyProposal();
   const [state, setState] = useState<"idle" | "working" | "applied" | "already" | "failed">("idle");
   const where = proposal.after ? `under “${proposal.after}”` : "at the end";
   const done = state === "applied" || state === "already";
+  const note = (
+    <Link href={`/n/${proposal.noteId}`} className="font-medium text-fg underline-offset-2 hover:underline">
+      {proposal.title}
+    </Link>
+  );
   return (
-    <div className="mb-2 ml-6 mt-1 space-y-2 rounded-lg border border-line bg-raise px-3 py-2.5">
-      <p className="text-xs text-muted">
-        Proposed for <span className="text-fg">{proposal.title}</span>, {where}:
-      </p>
-      <div className="max-h-[220px] overflow-auto text-sm">
+    <AskCard
+      label={`Proposed change to ${proposal.title}`}
+      icon={<IconPen className="size-3.5" />}
+      title={<>Proposed for {note}</>}
+      aside={where}
+      actions={
+        apply && (
+          <>
+            {done ? (
+              <span className="inline-flex h-8 items-center gap-1.5 text-xs text-fg">
+                <IconCheck className="size-3.5 text-ok" />
+                {state === "already" ? "Already in that note" : "Applied"}
+                <span className="text-faint">·</span>
+                <Link href={`/n/${proposal.noteId}`} className="text-muted underline-offset-2 hover:text-fg hover:underline">Open the note</Link>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={state === "working"}
+                onClick={async () => {
+                  setState("working");
+                  try {
+                    setState(await apply(proposal));
+                  } catch {
+                    setState("failed");
+                  }
+                }}
+                className={cn(BUTTON, "bg-fg text-bg hover:bg-fg/85")}
+              >
+                {state === "working" && <span className="breathe size-2 rounded-full bg-bg" />}
+                Apply to {proposal.title}
+              </button>
+            )}
+            {state === "failed" && <TapFailed>It couldn’t be applied. Try again.</TapFailed>}
+          </>
+        )
+      }
+    >
+      {/* An insertion, as in a diff: the bar marks what's new. */}
+      <div aria-label="What would be added" className="max-h-[240px] overflow-auto border-l-2 border-ok/70 pl-3 text-sm">
         <Markdown>{proposal.text}</Markdown>
       </div>
-      {apply && (
-        <div className="flex items-center gap-3">
+    </AskCard>
+  );
+}
+
+/**
+ * A Data library file the Assistant asked to delete: gone only when the user taps Delete; Keep it says no.
+ * Neutral, not red: in this app red means something failed, and the words and the icon say what this is.
+ */
+export function DeleteDataCard({ name, size }: { name: string; size: number }) {
+  const [state, setState] = useState<"idle" | "working" | "deleted" | "kept" | "failed">("idle");
+  const mb = size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
+  if (state === "deleted" || state === "kept")
+    return (
+      <p role="status" className="mb-2 ml-6 mt-1 inline-flex items-center gap-1.5 text-xs text-muted">
+        {state === "deleted" ? <IconCheck className="size-3.5 text-ok" /> : <IconX className="size-3.5 text-faint" />}
+        {state === "deleted" ? <>Deleted <span className="font-mono text-fg">{name}</span> from your Data library.</> : <>Kept <span className="font-mono text-fg">{name}</span>. Nothing was deleted.</>}
+      </p>
+    );
+  return (
+    <AskCard
+      label={`Delete ${name} from your Data library?`}
+      icon={<IconTrash className="size-3.5" />}
+      title="The Assistant asks to delete a file"
+      actions={
+        <>
           <button
             type="button"
-            disabled={state === "working" || done}
+            disabled={state === "working"}
             onClick={async () => {
               setState("working");
               try {
-                setState(await apply(proposal));
+                await removeDataset(name);
+                setState("deleted");
               } catch {
                 setState("failed");
               }
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-xs font-medium text-fg transition-colors hover:bg-tint disabled:opacity-60"
+            className={cn(BUTTON, "border border-line text-fg hover:bg-tint")}
           >
-            {state === "working" ? <span className="breathe size-2 rounded-full bg-fg" /> : done ? <IconCheck className="size-3.5 text-ok" /> : null}
-            {done ? (state === "already" ? "Already in that note" : "Applied") : `Apply to ${proposal.title}`}
+            {state === "working" ? <span className="breathe size-2 rounded-full bg-fg" /> : <IconTrash className="size-3.5" />}
+            Delete {name}
           </button>
-          {state === "failed" && (
-            <span role="alert" className="inline-flex items-center gap-1 text-xs text-fg">
-              <IconX className="size-3.5 text-fail" />
-              It couldn’t be applied. Try again.
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** A Data library file the Assistant asked to delete: gone only when the user taps Delete. */
-export function DeleteDataCard({ name, size }: { name: string; size: number }) {
-  const [state, setState] = useState<"idle" | "working" | "deleted" | "failed">("idle");
-  const mb = size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
-  return (
-    <div className="mb-2 ml-6 mt-1 space-y-2 rounded-lg border border-line bg-raise px-3 py-2.5">
-      <p className="text-xs text-muted">
-        Delete <span className="text-fg">{name}</span> ({mb}) from your Data library? Cells that open it by name will no longer find it.
-      </p>
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          disabled={state === "working" || state === "deleted"}
-          onClick={async () => {
-            setState("working");
-            try {
-              await removeDataset(name);
-              setState("deleted");
-            } catch {
-              setState("failed");
-            }
-          }}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-xs font-medium text-fg transition-colors hover:bg-tint disabled:opacity-60"
-        >
-          {state === "working" ? <span className="breathe size-2 rounded-full bg-fg" /> : state === "deleted" ? <IconCheck className="size-3.5 text-ok" /> : null}
-          {state === "deleted" ? "Deleted" : `Delete ${name}`}
-        </button>
-        {state === "failed" && (
-          <span role="alert" className="inline-flex items-center gap-1 text-xs text-fg">
-            <IconX className="size-3.5 text-fail" />
-            It couldn’t be deleted. Try again.
-          </span>
-        )}
+          <button type="button" disabled={state === "working"} onClick={() => setState("kept")} className={cn(BUTTON, "text-muted hover:bg-tint hover:text-fg")}>
+            Keep it
+          </button>
+          {state === "failed" && <TapFailed>It couldn’t be deleted. Try again.</TapFailed>}
+        </>
+      }
+    >
+      <div className="flex min-w-0 items-center gap-2.5 rounded-md border border-line bg-bg px-3 py-2">
+        <IconDatabase aria-hidden className="size-4 shrink-0 text-muted" />
+        <span className="min-w-0 truncate font-mono text-sm text-fg">{name}</span>
+        <span className="ml-auto shrink-0 text-xs tabular-nums text-faint">{mb}</span>
       </div>
-    </div>
+      <p className="mt-2 text-xs leading-relaxed text-muted">Cells that open it by name won’t find it any more. This can’t be undone.</p>
+    </AskCard>
   );
 }
 
