@@ -12,6 +12,7 @@ import { BACKGROUND_DEFAULT_SEC, datasetEnv, DirectiveError, gpuUnits, LIMITS, p
 import { waitText } from "@/lib/ui/user-message";
 import { DATA_BUCKET, datasetsIn, savesIn } from "@/lib/run/datasets-match";
 import { apiError, jsonError, readBody, requireSession, type Session } from "./session";
+import { onPypi } from "@/lib/server/pypi-exists";
 
 const runBody = z.object({
   language: z.string().refine(runsOnServer, "This language doesn't run on the server"),
@@ -58,6 +59,8 @@ export async function prepareRun(request: Request, waits: boolean): Promise<Prep
   // Colab, a cell runs until it's done, and Stop is always there): an hour for a background run, the
   // waiting maximum for a run that waits.
   if (!directives.timeoutSet) directives = { ...directives, timeoutSec: defaultTimeoutSec(waits) };
+  // Imports PyPI doesn't have are the code's own modules (a helper in /lab): not installed.
+  if (directives.auto.length) directives = { ...directives, auto: (await onPypi(directives.auto)).keep };
   if (waits && directives.timeoutSec > SYNC_MAX_TIMEOUT_SEC) {
     return jsonError(400, `This run waits for its result, so it can be up to ${SYNC_MAX_TIMEOUT_SEC} s. Lower # timeout: to ${SYNC_MAX_TIMEOUT_SEC} or less.`);
   }

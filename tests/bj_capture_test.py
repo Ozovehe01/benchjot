@@ -690,6 +690,20 @@ class Logging(unittest.TestCase):
         self.assertEqual(m["logged"], {"z": 1.0})
         self.assertTrue(any("log(x=…) was skipped" in n for n in m["notes"]))
 
+    def test_a_module_the_code_imports_can_log_too(self):
+        # The Assistant puts shared code in a helper file (/lab/helpers.py) and imports it: log()
+        # inside that file was a NameError, since only the cell's own globals had it.
+        with tempfile.TemporaryDirectory() as lib:
+            with open(os.path.join(lib, "bj_helper_mod.py"), "w") as f:
+                f.write("def report(v):\n    log(score=v)\n")
+            sys.path.insert(0, lib)
+            try:
+                m = self.run_code("import bj_helper_mod\nbj_helper_mod.report(0.75)")
+            finally:
+                sys.path.remove(lib)
+                sys.modules.pop("bj_helper_mod", None)
+        self.assertEqual(m["logged"], {"score": 0.75})
+
     def test_later_value_wins_and_no_log_means_no_key(self):
         self.assertEqual(self.run_code("log(loss=1.0)\nlog(loss=0.4)")["logged"], {"loss": 0.4})
         self.assertNotIn("logged", self.run_code("print(1)"))
