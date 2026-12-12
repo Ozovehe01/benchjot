@@ -187,6 +187,13 @@ function fromClaude(model: AiModel, msg: Anthropic.Beta.BetaMessage): { content:
       turn.push({ type: "text", text: b.text });
     } else {
       if (b.type === "tool_use") calls.push({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } });
+      // A web search or fetch that failed on Anthropic's side comes back as a result holding an error
+      // (HTTP 200, nothing raised): logged, so a run of them shows in the logs.
+      if (b.type.endsWith("_tool_result")) {
+        const c = (b as unknown as { content?: unknown }).content as { error_code?: unknown; type?: unknown } | unknown[] | undefined;
+        const code = c && !Array.isArray(c) && typeof c === "object" ? (c.error_code ?? (String(c.type ?? "").endsWith("_error") ? c.type : undefined)) : undefined;
+        if (code) console.warn(`server tool ${b.type}: ${String(code)}`);
+      }
       turn.push(b as unknown as Anthropic.Beta.BetaContentBlockParam);
     }
   }
