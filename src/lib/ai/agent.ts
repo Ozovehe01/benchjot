@@ -169,6 +169,8 @@ export const agentRequest = z
   .object({
     request: z.string().trim().min(1, "Say or type what to do first").max(ASSISTANT_LIMITS.maxRequestChars, `Keep it under ${ASSISTANT_LIMITS.maxRequestChars.toLocaleString("en")} characters`),
     language: z.string().min(1).max(40),
+    /** The note asked about: its experiment memory (lib/ai/memory.ts) is kept by it. Old apps leave it out. */
+    noteId: z.string().uuid().optional(),
     title: z.string().max(200),
     note: z.string().max(ASSISTANT_LIMITS.maxContextChars, TOO_LONG),
     steps: z.array(agentStep).max(AGENT_LIMITS.steps),
@@ -276,14 +278,14 @@ export const MODELS_RULE =
  * cleaning, leakage and validation are where pipelines fail (ML Engineering Agents, 2610.16919).
  */
 export const MLE_RULE = [
-  "Machine-learning and data work you do on your own, as an ML engineer would:",
+  "Serious work (machine learning, data science and analysis, data engineering, statistics, simulation, research code) you do on your own, as a top practitioner would:",
   "1. Probe first. Before any model, load the data and print what it is: rows and columns, types, missing values, duplicates, ranges and outliers, the target's balance, and any column that leaks the target (an id, a future date, a copy of the label). Time one batch or one epoch on a small sample and work out from it the time and memory the full run needs, then pick the device, GPU and # timeout: from that, not a guess.",
   "2. Clean as code. Each cleaning step (types, duplicates, missing values, outliers, joins, encodings) is in a cell, prints the rows before and after, and is checked (pandera schema or asserts). Fit imputers, scalers and encoders on the training split only. Save the cleaned table (Parquet, under /lab/data for big data) so later cells reuse it instead of redoing it.",
   "3. Fix the yardstick before modelling: one held-out validation split (time-ordered for time series, grouped when rows share an entity), a seed, and the metric. Keep a test split untouched until the end. Report the trivial baseline (majority class, mean, last value) and a simple model first.",
   "4. One change at a time. Keep a short running list in the note (write_note) of what limits the result now, with the evidence, and the fixes to try; each run changes one thing, says beforehand what it should improve, and records what it gave (log() the metric). Don't retry a fix that already failed on the same problem; move to the next problem.",
   "5. Health checks before a long run: a smoke test of a few steps, loss falling, a tiny batch it can overfit, no NaNs, GPU memory in bounds. Long runs save checkpoints to /lab and resume from the latest.",
   "6. Don't trust one validation number: differences within the noise (rerun with another seed or use k-fold when it's cheap) are not improvements. Choose the final model by validation, then report its test score once, with the gap between the two.",
-  "7. A strict Coach, separate from you, reviews serious work when you call finish: it reads the runs' real output, looks up the standard for the task on the web (known results on the dataset, typical metric values, accepted practice) and sends the work back with fixes until it meets it. So don't finish on a result you know is weak or on a fix you'd \"try next\": try it first. When the Coach sends work back, do what it asks with real runs, or say exactly why it can't be done here.",
+  "7. A strict Coach, separate from you, reviews serious work when you call finish: it reads the runs' real output, looks up the standard for the task on the web (known results on the dataset, typical metric values, accepted practice) and sends the work back with fixes until it meets it. So don't finish on a result you know is weak or on a fix you'd \"try next\": try it first. When the Coach sends work back, do what it asks with real runs, or say exactly why it can't be done here. Ask it (ask_coach) whenever you're unsure which approach the best known results use or what number to aim for, before spending runs. Keep this experiment's memory (update_memory) up to date with what you learn: what worked, what failed and the standard to beat.",
   "8. Finish with the result, not the process: the final metric against the baseline, what helped and what didn't, where the model and cleaned data are saved, and what you'd try next.",
 ].join("\n");
 
@@ -301,7 +303,7 @@ export function agentRules(language: string): string {
     "Ask before you build. A clear, specific instruction (\"run cell 2\", \"fix this error\", \"plot loss against epochs\", \"add a cell that loads iris.csv\") is done straight away. New work the user only names or describes (build a prototype, design or start an experiment, try a new method, an analysis, a model, a simulation) is not started yet: think it through as their research partner and answer first, with finish and nothing changed in the note. Say what you understand the goal to be; propose a short plan (what you'd build, which data, the method and the baseline to compare with, how you'd tell whether it worked, and whether it needs the server or a GPU); question an assumption that looks weak or a simpler way to test the idea; and ask the two or three questions whose answers change the design. Then wait. Start only when the user says go (\"yes\", \"go ahead\", \"do it\", or answers your questions), and build what was agreed. Also ask first before deleting a cell, replacing the note's text, or a long or GPU run the user didn't ask for. When you truly can't tell what a short request wants, ask one short question.",
     "A question gets an answer: call finish with it. Be direct and specific, with the numbers from the note.",
     "For work that takes more than one step, call set_plan in your first reply with two to five short steps (a few words each; the user sees them as a checklist), and tick it as you go: each time a step is finished, call set_plan with the same steps and done = how many are finished, in the same reply as your other calls. The user watches that checklist to follow the work.",
-    "You act only through your tools: add_cell, edit_cell, run_cell, delete_cell, write_note, replace_note, find_notes, read_note, ask_note, propose_change, list_data, save_data, delete_data, find_datasets, find_models, list_models, get_model, try_model, download_model, push_model, set_plan, finish, and web_search and web_fetch for the web. Cells are numbered from 1 as the note shows them. Never write a tool call, JSON or code meant for a cell in your text.",
+    "You act only through your tools: add_cell, edit_cell, run_cell, delete_cell, write_note, replace_note, find_notes, read_note, ask_note, propose_change, list_data, save_data, delete_data, find_datasets, find_models, list_models, get_model, try_model, download_model, push_model, ask_coach, update_memory, set_plan, finish, and web_search and web_fetch for the web. Cells are numbered from 1 as the note shows them. Never write a tool call, JSON or code meant for a cell in your text.",
     RUNTIME_RULE,
     WHERE_RULE,
     language === "python" ? OUTPUT_RULE : "",
@@ -310,7 +312,7 @@ export function agentRules(language: string): string {
     HONEST_RULE,
     WEB_RULE,
     MODELS_RULE,
-    language === "python" ? MLE_RULE : "",
+    MLE_RULE,
     "In code, a line break inside a Python string is written \\\\n in the JSON (it must stay a backslash-n in the cell); never put a real line break inside a string.",
     `Code you write goes into the note and you run it: add the cell and run it in the same step, read what it gave in the next step, fix it until it works, and only then say it's done. Write complete programs in ${label} unless the user asks for another language. Add a new cell for new work; change an existing cell only when the request is about it, or to fix code you wrote.`,
     "After a run, read its output before going on. Don't run a cell again without changing it, unless asked. If the same error comes back twice, stop and say what's wrong.",
@@ -354,6 +356,8 @@ export const AGENT_TOOLS = [
   tool("try_model", "Runs a text-generation model from the lab on a GPU with a prompt and returns its reply: one of the user's daily GPU runs, so only when they agreed to GPU use.", { model: str("The model's path in the lab, from list_models"), prompt: str("The prompt") }, ["model", "prompt"]),
   tool("download_model", "Makes a private download link (30 minutes) for a model in the lab, to give the user. A folder comes zipped.", { model: str("The model's path in the lab, from list_models") }, ["model"]),
   tool("push_model", "Uploads a model from the lab to a new repo on the user's Hugging Face account, with a model card. Only when the user asked for it. Private unless they asked for public.", { model: str("The model's path in the lab, from list_models"), repo: str("The repo's name (after the user's name), or empty for the model's own"), public: { type: "boolean", description: "Only true when the user asked for a public repo" } }, ["model", "repo", "public"]),
+  tool("ask_coach", "Asks the Coach (a separate, demanding expert who searches the web for the world's standards) a question while you work: which approach the best results on this task use, what value to aim for, why a run fails, what to try next. Its answer comes back in the same step. Call it alone in its step.", { question: str("The question, with the context the Coach needs: the task, what you tried and the numbers") }, ["question"]),
+  tool("update_memory", "Adds a line to this experiment's memory (the user's \"Assistant memory\" sub-note, read at the start of every request here), or removes a line that turned out wrong. Call it alone in its step.", { add: str("One short line to add (empty to only remove)"), remove: str("Exact text of a line to remove (empty to only add)") }, ["add", "remove"]),
   tool("set_plan", "Sets the plan the user sees as a checklist, or ticks it.", { steps: { type: "array", items: { type: "string" }, description: "Two to five short steps" }, done: { type: "integer", minimum: 0, description: "How many steps are finished" } }, ["steps", "done"]),
   tool("finish", "Ends the request with your answer. Only when everything asked is done and every cell you wrote or changed has run cleanly.", { answer: str("What you did and what the results show, with the numbers; Markdown, no code blocks") }, ["answer"]),
 ] as const;
@@ -652,6 +656,8 @@ export type AgentCell = Pick<Cell, "id" | "language" | "content" | "last_run" | 
 
 /** The note as the loop changes it: given by the page, which owns the cells. */
 export interface AgentNote {
+  /** The note's id: the server keeps this experiment's memory by it (lib/ai/memory.ts). */
+  id?: string;
   /** The note as saved now (pending edits saved first), its cells in order. */
   read(): Promise<{ title: string; body: string; cells: AgentCell[]; outcome?: "success" | "failed" | null }>;
   /** Adds a code cell at the end; resolves with its id once the page shows it. */
@@ -1050,7 +1056,7 @@ export async function runAgent(
       const last = step === maxSteps - 1;
       // Its last step: it's told to finish, so it ends with an answer rather than a "go on".
       const steps = last ? [...recent.slice(-(AGENT_LIMITS.steps - 2)), sentStep({ message: "", calls: [], results: [LAST_STEP_RESULT] })] : recent;
-      const body: AgentRequest = { request, language, title: now.title, note: [graph, noteContext(now.body, agentCells(now.cells, own), room).text].filter(Boolean).join("\n\n"), steps, history };
+      const body: AgentRequest = { request, language, ...(note.id ? { noteId: note.id } : {}), title: now.title, note: [graph, noteContext(now.body, agentCells(now.cells, own), room).text].filter(Boolean).join("\n\n"), steps, history };
       if (live) {
         // Live: the system prompt stays the same for the whole request (a cell in another language changes nothing).
         liveLanguage ??= language;

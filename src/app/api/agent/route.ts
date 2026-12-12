@@ -15,7 +15,12 @@ import { CHECK, askModel, modelFrom, toClaude, type ClaudeChat } from "@/lib/ser
 import { readBody, requireSession, type Session } from "@/lib/server/session";
 import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, goAhead, gpuAgreed, proposalReply, readKind, readTextAsk, startsWork, withoutReplaceNote } from "@/lib/ai/proposal";
 import type { AgentReply } from "@/lib/ai/agent";
-import { COACH_RULES, MAX_COACH_ROUNDS, coachDigest, coachFeedback, coachLine, coachRounds, isSerious, readCoach, type CoachVerdict } from "@/lib/ai/coach";
+import { COACH_ASK_RULES, COACH_RULES, MAX_COACH_ROUNDS, MENTOR_RULES, REVIEW_ROUNDS, coachDigest, coachFeedback, coachLine, coachQuestion, coachRounds, isSerious, readCoach, type CoachVerdict } from "@/lib/ai/coach";
+import { memorySection } from "@/lib/ai/memory";
+import { readMemory, updateMemory } from "@/lib/server/memory";
+
+/** The calls the server answers itself, in the same step: the app never sees them. */
+const SERVER_TOOLS = new Set(["ask_coach", "update_memory"]);
 import type { z } from "zod";
 
 type AgentInput = z.infer<typeof agentRequest>;
@@ -81,7 +86,9 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
     const answer = liveAnswer(before.at(-1), input.results ?? [], input.notes ?? []);
     if (answer) added.push(answer);
   }
-  const system = agentRules(input.language);
+  const t0 = Date.now();
+  // This experiment's memory (lib/ai/memory.ts), read on every step so an edit shows at once.
+  const system = `${agentRules(input.language)}\n\n${memorySection(await readMemory(session, input.noteId))}`;
   const ask1 = (messages: LiveMessage[], kept: LiveMessage[]) =>
     askModel(session, modelFrom(request), "agent", { system, messages } as unknown as ClaudeChat, read, AGENT_STYLE, undefined, {
       tools: AGENT_TOOLS,
@@ -90,40 +97,74 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
       cut: (content) => ({ ...cutNativeReply(content), turns: kept }),
     });
   const first = await ask1([...before, ...added], added);
-  // Serious work (it ran code) isn't done until the Coach accepts it (lib/ai/coach.ts).
+  // After each answer, before it goes back to the app: the calls the server answers itself (ask_coach,
+  // update_memory) are made here and Claude goes on; and serious work (it ran code or planned) isn't
+  // finished until the Coach accepts it (lib/ai/coach.ts). Within the step's time (maxDuration).
   const coached = async (res: Response): Promise<Response> => {
-    const t0 = Date.now();
     let asked = added;
     let current = res;
     let shown: string[] = [];
-    for (let round = coachRounds(before); ; round++) {
+    let round = coachRounds(before);
+    for (let hop = 0; hop < 10; hop++) {
       const reply = await replyOf(current);
       const turn = reply?.turns?.at(-1) as LiveMessage | undefined;
-      const uses = turn?.role === "assistant" ? turn.content.filter((b) => b.type === "tool_use") : [];
-      const finish = uses.length === 1 && uses[0]!.name === "finish" ? uses[0]! : null;
-      const done = (r: Response) => (shown.length && reply ? NextResponse.json({ ...reply, message: [...shown, reply.message].filter(Boolean).join("\n\n") }) : r);
-      if (!reply?.finished || reply.calls.length || !turn || !finish || typeof finish.id !== "string") return done(current);
+      const uses = turn?.role === "assistant" ? turn.content.filter((b) => b.type === "tool_use" && typeof b.id === "string") : [];
+      const done = () => (shown.length && reply ? NextResponse.json({ ...reply, message: [...shown, reply.message].filter(Boolean).join("\n\n") }) : current);
+      if (!reply || !turn) return done();
+      const late = Date.now() - t0 > 170_000;
       const all = [...before, ...asked, turn];
-      // Within the step's time (maxDuration): a review that wouldn't fit is left for the next finish.
-      if (!isSerious(all) || Date.now() - t0 > 150_000) return done(current);
-      const v = (await replyOf(
-        await askModel(session, "sonnet", "agent", { system: COACH_RULES, messages: [{ role: "user", content: coachDigest(input.request, all, reply.message) }] } as unknown as ClaudeChat, readCoach, COACH_STYLE, undefined, {
-          tools: [],
-          read: (content) => readCoach(content),
-          cut: () => null,
-        }),
-      )) as unknown as CoachVerdict | null;
-      if (!v) return done(current); // the Coach couldn't answer: the work stands as it is
-      if (v.verdict === "accept" || round >= MAX_COACH_ROUNDS) {
-        return NextResponse.json({ ...reply, message: [...shown, reply.message, coachLine(v, round >= MAX_COACH_ROUNDS)].filter(Boolean).join("\n\n") });
+      let results: { id: string; text: string }[] | null = null;
+      if (uses.some((b) => SERVER_TOOLS.has(String(b.name))) && !late) {
+        results = [];
+        for (const b of uses) {
+          const args = (b.input ?? {}) as Record<string, unknown>;
+          if (b.name === "update_memory") {
+            const said = await updateMemory(session, input.noteId, String(args.add ?? ""), String(args.remove ?? ""));
+            results.push({ id: String(b.id), text: said });
+            if (/^(Added|Removed)/.test(said)) shown.push(`**Memory updated.** ${String(args.add ?? "").trim() || `Removed: ${String(args.remove ?? "").trim()}`}`);
+          } else if (b.name === "ask_coach") {
+            const q = String(args.question ?? "").trim();
+            const a = await replyOf(
+              await askModel(session, "sonnet", "agent", { system: COACH_ASK_RULES, messages: [{ role: "user", content: coachQuestion(input.request, all, q) }] } as unknown as ClaudeChat, (c) => ({ text: c }), COACH_STYLE, undefined, {
+                tools: [],
+                read: (content) => ({ text: content }),
+                cut: (content) => ({ text: content }),
+              }),
+            );
+            const text = (a as unknown as { text?: string } | null)?.text?.trim() || "The Coach couldn't answer this time; go on with your best judgement.";
+            results.push({ id: String(b.id), text: `COACH ANSWER: ${text}` });
+            shown.push(`**Asked the Coach:** ${q}\n\n> ${text.slice(0, 700).replace(/\n+/g, "\n> ")}${text.length > 700 ? "…" : ""}`);
+          } else results.push({ id: String(b.id), text: "Not run: ask_coach and update_memory were answered on their own in this step. Make this call again in your next step." });
+        }
+      } else if (reply.finished && !reply.calls.length && uses.length === 1 && uses[0]!.name === "finish" && isSerious(all) && !late && round < MAX_COACH_ROUNDS) {
+        const mentor = round >= REVIEW_ROUNDS;
+        const v = (await replyOf(
+          await askModel(session, "sonnet", "agent", { system: mentor ? `${COACH_RULES}\n${MENTOR_RULES}` : COACH_RULES, messages: [{ role: "user", content: coachDigest(input.request, all, reply.message) }] } as unknown as ClaudeChat, readCoach, COACH_STYLE, undefined, {
+            tools: [],
+            read: (content) => readCoach(content),
+            cut: () => null,
+          }),
+        )) as unknown as CoachVerdict | null;
+        if (!v) return done(); // the Coach couldn't answer: the work stands as it is
+        if (v.verdict === "accept") {
+          return NextResponse.json({ ...reply, message: [...shown, reply.message, coachLine(v, false)].filter(Boolean).join("\n\n") });
+        }
+        round++;
+        results = [{ id: String(uses[0]!.id), text: coachFeedback(v, round) }];
+        shown.push(coachLine(v, false));
+      } else if (reply.finished && !reply.calls.length && round >= MAX_COACH_ROUNDS && isSerious(all)) {
+        return NextResponse.json({ ...reply, message: [...shown, reply.message, `**Coach · still short after ${MAX_COACH_ROUNDS} rounds.** The last review's problems are above.`].filter(Boolean).join("\n\n") });
       }
-      // Sent back: its finish is answered with the Coach's review, and it goes on working.
-      const answer: LiveMessage = { role: "user", content: [{ type: "tool_result", tool_use_id: finish.id, content: coachFeedback(v, round + 1) }] };
+      if (!results) return done();
+      // Answered here: Claude reads the results and goes on in the same step.
+      const answer: LiveMessage = { role: "user", content: results.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.text })) };
       asked = [...asked, turn, answer];
-      shown = [...shown, coachLine(v, false)];
-      current = await ask1([...before, ...asked], asked);
-      if (!current.ok) return res;
+      const next = await ask1([...before, ...asked], asked);
+      if (!next.ok) return res;
+      current = next;
     }
+    const last = await replyOf(current);
+    return last && shown.length ? NextResponse.json({ ...last, message: [...shown, last.message].filter(Boolean).join("\n\n") }) : current;
   };
   if (!ask) return coached(first);
   const reply = await replyOf(first);

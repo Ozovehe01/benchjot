@@ -40,7 +40,7 @@ describe("the prompts", () => {
     expect(m.map((x) => x.role)).toEqual(["system", "user"]);
     expect(m[0]!.content).toContain("add_cell");
     expect(m[0]!.content).toContain("Never write a tool call, JSON or code meant for a cell in your text");
-    expect(AGENT_TOOLS.map((t) => t.function.name)).toEqual(["add_cell", "edit_cell", "run_cell", "delete_cell", "write_note", "replace_note", "find_notes", "read_note", "ask_note", "propose_change", "list_data", "save_data", "delete_data", "find_datasets", "find_models", "list_models", "get_model", "try_model", "download_model", "push_model", "set_plan", "finish"]);
+    expect(AGENT_TOOLS.map((t) => t.function.name)).toEqual(["add_cell", "edit_cell", "run_cell", "delete_cell", "write_note", "replace_note", "find_notes", "read_note", "ask_note", "propose_change", "list_data", "save_data", "delete_data", "find_datasets", "find_models", "list_models", "get_model", "try_model", "download_model", "push_model", "ask_coach", "update_memory", "set_plan", "finish"]);
     expect(m[1]!.content).toMatch(/^Request: plot the loss\n\nThe note as it is now:\n<note title="Warmup">\nbody\n<\/note>/);
   });
   it("later steps: each step and its results, the note after the last results, and the request again", () => {

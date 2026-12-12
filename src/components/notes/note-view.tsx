@@ -295,6 +295,7 @@ function Editor({ note, back }: { note: Note; back: React.ReactNode }) {
     return c;
   };
   const agentNote: AgentNote = {
+    id: note.id,
     read: async () => {
       await flushAll();
       return { title: displayTitle(title), body: notes, cells: (await fetchCells(note.id)) ?? cells ?? [], outcome };

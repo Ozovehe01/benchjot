@@ -11,7 +11,8 @@ vi.mock("@/lib/server/session", () => ({
   readBody: async (request: Request, parse: (v: unknown) => { success: boolean; data?: unknown }) => parse(await request.json()).data,
 }));
 import { POST } from "@/app/api/agent/route";
-import { COACH_HEAD, MAX_COACH_ROUNDS, coachDigest, coachRounds, isSerious, readCoach } from "@/lib/ai/coach";
+import { COACH_HEAD, MAX_COACH_ROUNDS, REVIEW_ROUNDS, coachDigest, coachRounds, isSerious, readCoach } from "@/lib/ai/coach";
+import { MEMORY_INTRO, editMemory, memorySection } from "@/lib/ai/memory";
 
 const realFetch = globalThis.fetch;
 const message = (content: unknown[]) =>
@@ -78,10 +79,11 @@ describe("the Coach", () => {
     ]).flat();
     const transcript = [...RAN, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, ...earlier, { role: "assistant", content: [{ type: "tool_use", id: "toolu_9", name: "run_cell", input: { cell: 1 } }] }];
     expect(coachRounds(transcript as never)).toBe(MAX_COACH_ROUNDS);
-    replies(FINISH, coach(60, "revise"));
+    replies(FINISH);
     const reply = await (await post(transcript, [{ id: "toolu_9", text: "Ran cell 1: val loss 4.9" }])).json();
     expect(reply.finished).toBe(true);
     expect(reply.message).toContain(`still short after ${MAX_COACH_ROUNDS} rounds`);
+    expect(bodies).toHaveLength(1); // no more reviews once the rounds are used
   });
 
   it("isn't asked about a plain answer (no code run)", async () => {
@@ -91,5 +93,41 @@ describe("the Coach", () => {
     expect(bodies).toHaveLength(1);
     expect(isSerious([{ role: "user", content: [{ type: "text", text: "x" }] }] as never)).toBe(false);
     expect(coachDigest("r", RAN as never, "a")).toContain("CALL run_cell");
+  });
+
+  it("after the review rounds it turns mentor: the worked plan from the standards goes to the agent", async () => {
+    const earlier = Array.from({ length: REVIEW_ROUNDS }, (_, i) => [
+      { role: "assistant", content: [{ type: "tool_use", id: `toolu_f${i}`, name: "finish", input: { answer: "x" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_f${i}`, content: `${COACH_HEAD} ${i + 1}/${MAX_COACH_ROUNDS}: 50/100` }] },
+    ]).flat();
+    const transcript = [...RAN, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] }, ...earlier, { role: "assistant", content: [{ type: "tool_use", id: "toolu_9", name: "run_cell", input: { cell: 1 } }] }];
+    const guide = [{ type: "text", text: JSON.stringify({ score: 60, verdict: "revise", standard: "s", problems: ["p"], next: ["n"], guide: "Use a char-level model: 6 layers, 384 wide, lr 1e-3, 5000 steps; aim for val loss 1.5." }) }];
+    replies(FINISH, guide, [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "x" } }]);
+    const reply = await (await post(transcript, [{ id: "toolu_9", text: "Ran cell 1: val loss 4.9" }])).json();
+    expect(JSON.stringify(bodies[1]!.system)).toContain("coach it through");
+    expect(JSON.stringify(bodies[2]!.messages.at(-1))).toContain("worked plan from the standards");
+    expect(reply.message).toContain("coaching it through");
+  });
+
+  it("ask_coach is answered on the server in the same step, and the agent goes on", async () => {
+    replies([{ type: "tool_use", id: "toolu_q", name: "ask_coach", input: { question: "What val loss is good on Tiny Shakespeare?" } }], [{ type: "text", text: "About 1.47 char-level (nanoGPT)." }], [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "x" } }]);
+    const reply = await (await post(RAN)).json();
+    expect(JSON.stringify(bodies[1]!.system)).toContain("It asks you a question");
+    expect(JSON.stringify(bodies[2]!.messages.at(-1))).toContain("COACH ANSWER: About 1.47");
+    expect(reply.calls).toMatchObject([{ tool: "edit_cell" }]);
+    expect(reply.message).toContain("**Asked the Coach:**");
+    expect(coachRounds(reply.turns)).toBe(0); // an answer isn't a rejection
+  });
+});
+
+describe("the experiment's memory", () => {
+  it("adds a line under Learned, removes an exact line, refuses duplicates", () => {
+    const a = editMemory(null, "Char-level beats BPE-2000 here (val 1.5 vs 5.2)", "");
+    expect(a.text!.startsWith(MEMORY_INTRO.split("\n")[0]!)).toBe(true);
+    expect(a.text).toContain("## Learned\n- Char-level beats BPE-2000 here (val 1.5 vs 5.2)");
+    expect(editMemory(a.text, "Char-level beats BPE-2000 here (val 1.5 vs 5.2)", "").text).toBeNull();
+    const b = editMemory(a.text, "", "- Char-level beats BPE-2000 here (val 1.5 vs 5.2)");
+    expect(b.text).not.toContain("Char-level");
+    expect(memorySection("- likes plots").includes("<memory>\n- likes plots\n</memory>")).toBe(true);
   });
 });
