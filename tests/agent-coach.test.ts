@@ -43,6 +43,27 @@ afterEach(() => {
 });
 
 describe("the Coach", () => {
+  it("reviews a finish that ticks off the to-do list in the same turn, answering both calls", async () => {
+    const both = [{ type: "tool_use", id: "toolu_p", name: "set_plan", input: { steps: ["a", "b"], done: 2 } }, ...FINISH];
+    replies(both, coach(60, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
+    const reply = await (await post(RAN)).json();
+    expect(reply.message).toContain("**Coach · 60/100 · sent back.**");
+    const answer = JSON.stringify(bodies[2]!.messages.at(-1)!);
+    expect(answer).toContain(`"tool_use_id":"toolu_p"`);
+    expect(answer).toContain(`"tool_use_id":"toolu_f"`);
+    expect(answer).toContain(COACH_HEAD);
+  });
+
+  it("reviews an answer written with no calls at all, sending the review as the next message", async () => {
+    replies([{ type: "text", text: "All done: val loss 5.23." }], coach(50, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
+    const reply = await (await post(RAN)).json();
+    expect(reply.message).toContain("**Coach · 50/100 · sent back.**");
+    const answer = bodies[2]!.messages.at(-1)! as { role: string; content: { type: string; text?: string }[] };
+    expect(answer.content[0]).toMatchObject({ type: "text" });
+    expect(answer.content[0]!.text).toContain(COACH_HEAD);
+    expect(coachRounds([answer as never])).toBe(1);
+  });
+
   it("sends weak serious work back: the agent's finish is answered with the review and it keeps working", async () => {
     replies(FINISH, coach(55, "revise"), [{ type: "tool_use", id: "toolu_2", name: "edit_cell", input: { cell: 1, code: "print(1)" } }]);
     const reply = await (await post(RAN)).json();

@@ -113,7 +113,7 @@ export function isSerious(transcript: readonly LiveMessage[]): boolean {
 /** How many times the Coach has already sent this request's work back. */
 export function coachRounds(transcript: readonly LiveMessage[]): number {
   let n = 0;
-  for (const m of transcript) if (m.role === "user") for (const b of blocks(m)) if (b.type === "tool_result" && text(b.content).startsWith(COACH_HEAD)) n++;
+  for (const m of transcript) if (m.role === "user") for (const b of blocks(m)) if ((b.type === "tool_result" && text(b.content).startsWith(COACH_HEAD)) || (b.type === "text" && String(b.text ?? "").startsWith(COACH_HEAD))) n++;
   return n;
 }
 

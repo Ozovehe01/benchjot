@@ -113,6 +113,8 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
       if (!reply || !turn) return done();
       const late = Date.now() - t0 > 170_000;
       const all = [...before, ...asked, turn];
+      // It's ending: finish (with its to-do list ticked off in the same turn, or not), or an answer with no calls.
+      const ends = !reply.calls.length && uses.every((b) => b.name === "finish" || b.name === "set_plan") && (reply.finished || !uses.length);
       let results: { id: string; text: string }[] | null = null;
       if (uses.some((b) => SERVER_TOOLS.has(String(b.name))) && !late) {
         results = [];
@@ -136,7 +138,7 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
             shown.push(`**Asked the Coach:** ${q}\n\n> ${text.slice(0, 700).replace(/\n+/g, "\n> ")}${text.length > 700 ? "…" : ""}`);
           } else results.push({ id: String(b.id), text: "Not run: ask_coach and update_memory were answered on their own in this step. Make this call again in your next step." });
         }
-      } else if (reply.finished && !reply.calls.length && uses.length === 1 && uses[0]!.name === "finish" && isSerious(all) && !late && round < MAX_COACH_ROUNDS) {
+      } else if (ends && isSerious(all) && !late && round < MAX_COACH_ROUNDS) {
         const mentor = round >= REVIEW_ROUNDS;
         const review = async () =>
           (await replyOf(
@@ -157,14 +159,17 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
           return NextResponse.json({ ...reply, message: [...shown, reply.message, coachLine(v, false)].filter(Boolean).join("\n\n") });
         }
         round++;
-        results = [{ id: String(uses[0]!.id), text: coachFeedback(v, round) }];
+        const feedback = coachFeedback(v, round);
+        // Every call in the turn is answered: the finish with the review, the to-do list as noted.
+        results = uses.length ? uses.map((b) => ({ id: String(b.id), text: b.name === "finish" ? feedback : "Plan noted." })) : [{ id: "", text: feedback }];
         shown.push(coachLine(v, false));
-      } else if (reply.finished && !reply.calls.length && round >= MAX_COACH_ROUNDS && isSerious(all)) {
+      } else if (ends && round >= MAX_COACH_ROUNDS && isSerious(all)) {
         return NextResponse.json({ ...reply, message: [...shown, reply.message, `**Coach · still short after ${MAX_COACH_ROUNDS} rounds.** The last review's problems are above.`].filter(Boolean).join("\n\n") });
       }
       if (!results) return done();
       // Answered here: Claude reads the results and goes on in the same step.
-      const answer: LiveMessage = { role: "user", content: results.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.text })) };
+      // An answer with no calls gets the review as the user's next message.
+      const answer: LiveMessage = { role: "user", content: results.map((r) => (r.id ? { type: "tool_result", tool_use_id: r.id, content: r.text } : { type: "text", text: r.text })) };
       asked = [...asked, turn, answer];
       const next = await ask1([...before, ...asked], asked);
       if (!next.ok) return res;
