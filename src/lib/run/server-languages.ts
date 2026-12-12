@@ -41,7 +41,7 @@ export function pythonImageLayers(packages: readonly string[] = []): string[][] 
   const env = Object.entries(pythonImage.env).map(([k, v]) => `ENV ${k}=${v}`);
   const base = [...env, `RUN pip install --no-cache-dir ${pythonImage.packages.map((p) => `'${p}'`).join(" ")}`];
   const extra = [...new Set(packages)].sort();
-  const system: string[][] = [pythonImage.system, pythonImage.datasets, pythonImage.tools, pythonImage.stan].filter((l) => l.length > 0);
+  const system: string[][] = [pythonImage.system, pythonImage.datasets, pythonImage.tools, pythonImage.stan, pythonImage.mlops].filter((l) => l.length > 0);
   return [base, ...system, ...(extra.length ? [[`RUN pip install --no-cache-dir ${extra.map((p) => `'${p}'`).join(" ")}`]] : [])];
 }
 

@@ -145,12 +145,15 @@ describe("the Python image", () => {
     for (const p of PYTHON_PREINSTALLED) expect(p).toMatch(/==/);
   });
   it("is the base layer, plus one sorted layer for the cell's # pip: packages", () => {
-    const [base, system, datasets, tools, stan, ...rest] = pythonImageLayers();
+    const [base, system, datasets, tools, stan, mlops, ...rest] = pythonImageLayers();
     expect(rest).toEqual([]);
     // Compilers after everything else, so code that compiles as it runs (PyMC, Numba) isn't left in slow Python.
     expect(tools!.join(" ")).toMatch(/apt-get install.*build-essential.*gfortran/);
     expect(stan!.join(" ")).toContain("cmdstanpy.install_cmdstan");
     expect(stan![0]).toMatch(/\|\| true$/);
+    // ML-engineering and data-pipeline tools, installed against the pins so they never move torch or numpy, and never fail the image.
+    expect(mlops![0]).toMatch(/pip install --no-cache-dir -c \/tmp\/pins.txt "\$p" \|\| echo/);
+    for (const n of ["sentencepiece", "tiktoken", "lightning", "tensorboard", "onnxruntime", "deltalake"]) expect(mlops![0]).toContain(n);
     // Slow-hosted datasets kept in the image; a failed download at build time never fails the image.
     expect(datasets!.join(" ")).toContain("/opt/bj-datasets/");
     for (const c of datasets!) expect(c.endsWith("|| true")).toBe(true);
@@ -158,7 +161,7 @@ describe("the Python image", () => {
     expect(system!.join(" ")).toMatch(/BJ_ANIMATION_FRAMES=600.*apt-get install.*ffmpeg/);
     expect(base!.at(-1)).toMatch(/^RUN pip install --no-cache-dir 'numpy==/);
     expect(base).toContain("ENV TF_CPP_MIN_LOG_LEVEL=2");
-    expect(pythonImageLayers(["gymnasium", "einops", "gymnasium"])[5]).toEqual(["RUN pip install --no-cache-dir 'einops' 'gymnasium'"]);
+    expect(pythonImageLayers(["gymnasium", "einops", "gymnasium"])[6]).toEqual(["RUN pip install --no-cache-dir 'einops' 'gymnasium'"]);
     expect(pythonImageLayers(["b", "a"])).toEqual(pythonImageLayers(["a", "b"]));
   });
   it("scripts/modal-image.mjs prebuilds exactly the same layers", async () => {

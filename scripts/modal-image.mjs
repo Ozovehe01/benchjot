@@ -28,7 +28,7 @@ export function layers(image, packages = []) {
   const env = Object.entries(image.env).map(([k, v]) => `ENV ${k}=${v}`);
   const base = [...env, `RUN pip install --no-cache-dir ${image.packages.map((p) => `'${p}'`).join(" ")}`];
   const extra = [...new Set(packages)].sort();
-  const system = [image.system, image.datasets, image.tools, image.stan].filter((l) => l?.length);
+  const system = [image.system, image.datasets, image.tools, image.stan, image.mlops].filter((l) => l?.length);
   return [base, ...system, ...(extra.length ? [[`RUN pip install --no-cache-dir ${extra.map((p) => `'${p}'`).join(" ")}`]] : [])];
 }
 
