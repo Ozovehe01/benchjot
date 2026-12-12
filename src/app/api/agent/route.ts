@@ -17,6 +17,7 @@ import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, goAhead,
 import type { AgentReply } from "@/lib/ai/agent";
 import { REFEREE_ASK_RULES, REFEREE_RULES, MAX_REFEREE_ROUNDS, MENTOR_RULES, RESEARCH_RULES, REVIEW_ROUNDS, refereeDigest, refereeFeedback, refereeLine, refereeQuestion, refereeRounds, isSerious, readReferee, readStandards, researchLine, researchQuestion, standardsIn, type RefereeVerdict, type Standards } from "@/lib/ai/referee";
 import { memorySection } from "@/lib/ai/memory";
+import { agentStatus } from "@/lib/server/agent-status";
 import { readMemory, saveStandards, updateMemory } from "@/lib/server/memory";
 
 /** The calls the server answers itself, in the same step: the app never sees them. */
@@ -108,6 +109,14 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
       // Cut off: its unfinished turn isn't kept (its calls were never whole); what was asked is.
       cut: (content) => ({ ...cutNativeReply(content), turns: kept }),
     });
+  // Where it stands, at each step: the step, and the AI requests and GPU runs left today.
+  const status = await agentStatus(session, before.filter((m) => m.role === "assistant").length + 1);
+  const last = added.at(-1);
+  // The first step's messages come from toClaude, whose content may be plain text.
+  if (last?.role === "user") {
+    const content: unknown = last.content;
+    last.content = Array.isArray(content) ? [...content, { type: "text", text: status }] : ([{ type: "text", text: `${String(content)}\n\n${status}` }] as typeof last.content);
+  }
   const first = await ask1([...before, ...added], added);
   // After each answer, before it goes back to the app: the calls the server answers itself (ask_referee,
   // update_memory) are made here and Claude goes on; and serious work (it ran code or planned) isn't
