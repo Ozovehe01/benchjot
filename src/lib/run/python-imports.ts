@@ -48,10 +48,31 @@ export function distributionFor(importName: string): string {
  * Distributions to install for the cell's imports that are neither standard library nor in the
  * image, nor already asked for with `# pip:`; at most `max`.
  */
+/**
+ * Libraries a call needs that the code never imports: pandas loads its file engines only when a
+ * reader or writer runs (read_hdf needs PyTables), so the imports alone missed them and the run
+ * failed with "Missing optional dependency". [pattern, import name].
+ */
+const IMPLIED: readonly [RegExp, string][] = [
+  [/\b(?:read_hdf|to_hdf|HDFStore)\b/, "tables"],
+  [/\b(?:read_spss|read_stata_spss)\b|\.sav\b/, "pyreadstat"],
+  [/read_excel\([^)]*\.xls["']/, "xlrd"],
+  [/read_excel\([^)]*\.xlsb["']/, "pyxlsb"],
+  [/read_excel\([^)]*\.ods["']|engine\s*=\s*["']odf["']/, "odfpy"],
+  [/\bread_html\b/, "html5lib"],
+];
+
+/** The import names a cell needs: what it imports, then what its calls imply (IMPLIED). */
+export function neededModules(code: string): string[] {
+  const out = topLevelImports(code);
+  for (const [re, mod] of IMPLIED) if (re.test(code) && !out.includes(mod)) out.push(mod);
+  return out;
+}
+
 export function missingDistributions(code: string, explicit: readonly string[] = [], max = Infinity): string[] {
   const asked = new Set(explicit.map((p) => norm(p.replace(/[[<>=!~;].*$/, ""))));
   const out: string[] = [];
-  for (const name of topLevelImports(code)) {
+  for (const name of neededModules(code)) {
     if (STDLIB.has(name) || name.startsWith("_")) continue;
     const dist = distributionFor(name);
     if (installed(dist) || asked.has(norm(dist)) || out.includes(dist)) continue;

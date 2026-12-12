@@ -27,3 +27,12 @@ describe("missingDistributions", () => {
     expect(missingDistributions("import aa1\nimport aa2\nimport aa3", [], 2)).toEqual(["aa1", "aa2"]);
   });
 });
+
+describe("calls that need a library the code doesn't import", () => {
+  it("installs PyTables for read_hdf, and the right engines for other pandas readers", async () => {
+    const { missingDistributions } = await import("@/lib/run/python-imports");
+    expect(missingDistributions('import pandas as pd\ndf = pd.read_hdf("N87.h5")')).toContain("tables");
+    expect(missingDistributions('import pandas as pd\npd.read_excel("old.xls")')).toContain("xlrd");
+    expect(missingDistributions('import pandas as pd\npd.read_csv("a.csv")')).toEqual([]);
+  });
+});

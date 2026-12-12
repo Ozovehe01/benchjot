@@ -141,7 +141,7 @@ describe("the loop", () => {
     const undo: AgentUndo = { added: [], changed: [], note: [] };
     expect(await makeCall({ tool: "run_cell", cell: 4 }, note, undo)).toEqual({ result: "There is no cell 4; the note has 0 code cells.", action: { text: "No cell 4", tone: "fail" } });
     const broken = { ...note, add: async () => Promise.reject(new Error("the new cell didn't appear")) };
-    expect(await makeCall({ tool: "add_cell", language: "python", code: "x" }, broken, undo)).toEqual({ result: "That call failed: the new cell didn't appear", action: { text: "Writing a Python cell failed", tone: "fail" } });
+    expect(await makeCall({ tool: "add_cell", language: "python", code: "x" }, broken, undo)).toEqual({ result: "That call failed: the new cell didn't appear", action: { text: "Writing a Python cell failed: the new cell didn't appear", tone: "fail", detail: { kind: "text", text: "the new cell didn't appear" } } });
   });
 
   it("Stop ends it before the next call; the step cap ends a request that never finishes", async () => {

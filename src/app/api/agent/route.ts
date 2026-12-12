@@ -91,7 +91,13 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
   // This experiment's memory (lib/ai/memory.ts), read on every step so an edit shows at once. It holds
   // the Referee's standards card once researched: the agent aims at it, the Referee grades against it.
   const memory = await readMemory(session, input.noteId);
-  const system = `${agentRules(input.language)}\n\n${memorySection(memory)}`;
+  // Whether this request may use a GPU, said up front: runs it made without knowing were refused
+  // ("the user hasn't agreed to GPU use") and cost a step each. Fixed for the request, so the
+  // system prompt stays the same from step to step (and cached).
+  const gpu = gpuAgreed(input.request, answersProposal(input.history))
+    ? "GPU for this request: the user agreed. Use one where it helps (it counts against the day's GPU runs)."
+    : "GPU for this request: not agreed. Write the server code for the CPU (# gpu: none); if the work truly needs a GPU, call finish and ask, saying why and roughly how long.";
+  const system = `${agentRules(input.language)}\n\n${gpu}\n\n${memorySection(memory)}`;
   let standards = standardsIn(memory);
   let researched = false;
   const elapsed = () => Date.now() - t0;

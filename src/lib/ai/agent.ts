@@ -1566,7 +1566,8 @@ export async function makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo
     return { result, action: { text: `Ran cell ${call.cell} · ${why}`, tone: "fail", cellId: cell.id, detail } };
   } catch (e) {
     const why = e instanceof Error && e.message ? e.message : "it didn't work";
-    return { result: `That call failed: ${why}`, action: { text: `${doingText(call).replace(/…$/, "")} failed`, tone: "fail" } };
+    // The reason goes on the step too: "Running cell 3 failed" alone told the user nothing.
+    return { result: `That call failed: ${why}`, action: { text: `${doingText(call).replace(/…$/, "")} failed: ${shortLine(why)}`, tone: "fail", detail: { kind: "text", text: why } } };
   }
 }
 
