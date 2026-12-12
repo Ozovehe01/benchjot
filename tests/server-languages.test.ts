@@ -104,7 +104,8 @@ describe("the user's download cache", () => {
   });
   it("points the loaders' caches at it; Keras keeps the image's", () => {
     const env = cacheEnv();
-    for (const k of ["HF_HOME", "TORCH_HOME", "SCIKIT_LEARN_DATA", "SEABORN_DATA", "NLTK_DATA", "TFDS_DATA_DIR", "XDG_CACHE_HOME", "BJ_DOWNLOADS"]) expect(env[k]).toMatch(new RegExp(`^${CACHE_DIR}/`));
+    for (const k of ["HF_HOME", "TORCH_HOME", "SCIKIT_LEARN_DATA", "SEABORN_DATA", "NLTK_DATA", "TFDS_DATA_DIR", "XDG_CACHE_HOME", "BJ_DOWNLOADS", "NUMBA_CACHE_DIR"]) expect(env[k]).toMatch(new RegExp(`^${CACHE_DIR}/`));
+    expect(env.PYTENSOR_FLAGS).toBe(`base_compiledir=${CACHE_DIR}/pytensor`);
     expect(env.KERAS_HOME).toBeUndefined();
   });
 });
@@ -144,8 +145,12 @@ describe("the Python image", () => {
     for (const p of PYTHON_PREINSTALLED) expect(p).toMatch(/==/);
   });
   it("is the base layer, plus one sorted layer for the cell's # pip: packages", () => {
-    const [base, system, datasets, ...rest] = pythonImageLayers();
+    const [base, system, datasets, tools, stan, ...rest] = pythonImageLayers();
     expect(rest).toEqual([]);
+    // Compilers after everything else, so code that compiles as it runs (PyMC, Numba) isn't left in slow Python.
+    expect(tools!.join(" ")).toMatch(/apt-get install.*build-essential.*gfortran/);
+    expect(stan!.join(" ")).toContain("cmdstanpy.install_cmdstan");
+    expect(stan![0]).toMatch(/\|\| true$/);
     // Slow-hosted datasets kept in the image; a failed download at build time never fails the image.
     expect(datasets!.join(" ")).toContain("/opt/bj-datasets/");
     for (const c of datasets!) expect(c.endsWith("|| true")).toBe(true);
@@ -153,7 +158,7 @@ describe("the Python image", () => {
     expect(system!.join(" ")).toMatch(/BJ_ANIMATION_FRAMES=600.*apt-get install.*ffmpeg/);
     expect(base!.at(-1)).toMatch(/^RUN pip install --no-cache-dir 'numpy==/);
     expect(base).toContain("ENV TF_CPP_MIN_LOG_LEVEL=2");
-    expect(pythonImageLayers(["gymnasium", "einops", "gymnasium"])[3]).toEqual(["RUN pip install --no-cache-dir 'einops' 'gymnasium'"]);
+    expect(pythonImageLayers(["gymnasium", "einops", "gymnasium"])[5]).toEqual(["RUN pip install --no-cache-dir 'einops' 'gymnasium'"]);
     expect(pythonImageLayers(["b", "a"])).toEqual(pythonImageLayers(["a", "b"]));
   });
   it("scripts/modal-image.mjs prebuilds exactly the same layers", async () => {

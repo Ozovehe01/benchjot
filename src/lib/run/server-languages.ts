@@ -41,7 +41,7 @@ export function pythonImageLayers(packages: readonly string[] = []): string[][] 
   const env = Object.entries(pythonImage.env).map(([k, v]) => `ENV ${k}=${v}`);
   const base = [...env, `RUN pip install --no-cache-dir ${pythonImage.packages.map((p) => `'${p}'`).join(" ")}`];
   const extra = [...new Set(packages)].sort();
-  const system: string[][] = [pythonImage.system, pythonImage.datasets].filter((l) => l.length > 0);
+  const system: string[][] = [pythonImage.system, pythonImage.datasets, pythonImage.tools, pythonImage.stan].filter((l) => l.length > 0);
   return [base, ...system, ...(extra.length ? [[`RUN pip install --no-cache-dir ${extra.map((p) => `'${p}'`).join(" ")}`]] : [])];
 }
 
@@ -421,6 +421,9 @@ export function cacheEnv(dir: string = CACHE_DIR): Record<string, string> {
     TFDS_DATA_DIR: `${dir}/tfds`,
     XDG_CACHE_HOME: `${dir}/xdg`,
     BJ_DOWNLOADS: `${dir}/downloads`,
+    // Compiled code kept between runs: a PyMC model or Numba function compiles once, not every run.
+    PYTENSOR_FLAGS: `base_compiledir=${dir}/pytensor`,
+    NUMBA_CACHE_DIR: `${dir}/numba`,
   };
 }
 

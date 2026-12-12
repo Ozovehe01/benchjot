@@ -1,5 +1,5 @@
 {
- "$comment": "The server's Python image (Modal), shared by src/lib/server/modal.ts and scripts/modal-image.mjs (prebuilds it). Top-level pins, resolved together for CPython 3.12 on x86_64 Linux (uv pip compile, 2026-11-29: the fine-tuning stack peft, trl, bitsandbytes, accelerate, evaluate, sentence-transformers added). Change a pin: re-resolve, then run npm run modal:image so the first run after a deploy doesn't build it. `installed` is every distribution the resolution brings in (normalized names): the server installs a cell's other imports from PyPI automatically. `system`: a layer after the packages (so changing it doesn't reinstall them): ffmpeg, for animations as MP4 video, and the server's animation limits. `datasets`: a layer keeping datasets whose own host is slow (CIFAR: 170 MB at 400 kB/s) in the image: torchvision's files under /opt/bj-datasets/<host>/<path> (bj_capture's download_url hook copies them), Keras's in its own cache. `|| true`: a download failing at build time must not fail the image.",
+ "$comment": "The server's Python image (Modal), shared by src/lib/server/modal.ts and scripts/modal-image.mjs (prebuilds it). Top-level pins, resolved together for CPython 3.12 on x86_64 Linux (uv pip compile, 2026-11-29: the fine-tuning stack peft, trl, bitsandbytes, accelerate, evaluate, sentence-transformers added). Change a pin: re-resolve, then run npm run modal:image so the first run after a deploy doesn't build it. `installed` is every distribution the resolution brings in (normalized names): the server installs a cell's other imports from PyPI automatically. `system`: a layer after the packages (so changing it doesn't reinstall them): ffmpeg, for animations as MP4 video, and the server's animation limits. `datasets`: a layer keeping datasets whose own host is slow (CIFAR: 170 MB at 400 kB/s) in the image: torchvision's files under /opt/bj-datasets/<host>/<path> (bj_capture's download_url hook copies them), Keras's in its own cache. `|| true`: a download failing at build time must not fail the image. `tools`: a layer after those (so adding it rebuilds nothing before it): compilers and build tools (gcc, g++, gfortran, make, cmake, BLAS/LAPACK headers), so code that compiles as it runs (PyMC/PyTensor, Numba, Cython, pip packages without a wheel) runs at full speed instead of falling back to slow Python, plus git, curl, unzip, Graphviz and the OpenGL runtime. `stan`: CmdStan prebuilt for cmdstanpy (`|| true`: a failed build must not fail the image).",
  "base": "python:3.12-slim",
  "env": {
   "TF_CPP_MIN_LOG_LEVEL": "2",
@@ -345,5 +345,12 @@
  "datasets": [
   "RUN python -c \"import os, urllib.request as u; [(os.makedirs(os.path.dirname('/opt/bj-datasets/' + p), exist_ok=True), u.urlretrieve('https://' + p, '/opt/bj-datasets/' + p)) for p in ['www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz', 'www.cs.toronto.edu/~kriz/cifar-100-python.tar.gz']]\" || true",
   "RUN python -c \"import keras; [getattr(keras.datasets, n).load_data() for n in ['mnist', 'fashion_mnist', 'cifar10', 'cifar100']]\" || true"
+ ],
+ "tools": [
+  "RUN apt-get update && apt-get install -y --no-install-recommends build-essential gfortran cmake pkg-config libopenblas-dev liblapack-dev git curl wget unzip graphviz libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*"
+ ],
+ "stan": [
+  "RUN (python -c \"import cmdstanpy; cmdstanpy.install_cmdstan(dir='/opt/cmdstan', cores=4, progress=False)\" && ln -sfn \"$(ls -d /opt/cmdstan/cmdstan-* | head -1)\" /opt/cmdstan/current) || true",
+  "ENV CMDSTAN=/opt/cmdstan/current"
  ]
 }
