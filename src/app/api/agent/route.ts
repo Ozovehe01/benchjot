@@ -15,7 +15,7 @@ import { CHECK, askModel, modelFrom, toClaude, type ClaudeChat } from "@/lib/ser
 import { readBody, requireSession, type Session } from "@/lib/server/session";
 import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, goAhead, gpuAgreed, proposalReply, readKind, readTextAsk, startsWork, withoutReplaceNote } from "@/lib/ai/proposal";
 import type { AgentReply } from "@/lib/ai/agent";
-import { COACH_ASK_RULES, COACH_RULES, MAX_COACH_ROUNDS, MENTOR_RULES, RESEARCH_RULES, REVIEW_ROUNDS, coachDigest, coachFeedback, coachLine, coachQuestion, coachRounds, isSerious, readCoach, readStandards, researchQuestion, standardsIn, type CoachVerdict, type Standards } from "@/lib/ai/coach";
+import { COACH_ASK_RULES, COACH_RULES, MAX_COACH_ROUNDS, MENTOR_RULES, RESEARCH_RULES, REVIEW_ROUNDS, coachDigest, coachFeedback, coachLine, coachQuestion, coachRounds, isSerious, readCoach, readStandards, researchLine, researchQuestion, standardsIn, type CoachVerdict, type Standards } from "@/lib/ai/coach";
 import { memorySection } from "@/lib/ai/memory";
 import { readMemory, saveStandards, updateMemory } from "@/lib/server/memory";
 
@@ -123,7 +123,7 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
     standards = found.card;
     const kept = await saveStandards(session, input.noteId, found.card);
     const target = /^- Target here: (.*)$/m.exec(found.card)?.[1] ?? "";
-    shown.push(`**The Coach researched the standard** (${found.lookups} web lookups${kept ? ', kept in "Assistant memory"' : ""}).${target ? ` Target: ${target}` : ""} Sources: ${found.sources.slice(0, 4).join(", ")}`);
+    shown.push(researchLine({ lookups: found.lookups, kept, target, sources: found.sources }));
   };
   const coached = async (res: Response): Promise<Response> => {
     let asked = added;

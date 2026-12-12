@@ -296,3 +296,56 @@ function objectEnd(content: string, start: number): number {
   }
   return -1;
 }
+
+
+// What the user reads about the Coach comes as plain lines in the Assistant's message (any app shows
+// them), in a fixed form the web app reads back to draw them as cards: coachLine, researchLine.
+
+/** The line the user reads about the research (the route sends it; researchView reads it back). */
+export function researchLine(r: { lookups: number; kept: boolean; target: string; sources: readonly string[] }): string {
+  return `**The Coach researched the standard** (${r.lookups} web lookups${r.kept ? ', kept in "Assistant memory"' : ""}).${r.target ? ` Target: ${r.target}` : ""}${r.sources.length ? ` Sources: ${r.sources.slice(0, 5).join(", ")}` : ""}`;
+}
+
+export type CoachView =
+  | { kind: "research"; lookups: number; kept: boolean; target: string; sources: string[] }
+  | { kind: "grade"; score: number; state: "accepted" | "sent back" | "coaching" | "short"; parts: { name: string; got: number; most: number }[]; text: string }
+  | { kind: "note"; text: string };
+
+/** One paragraph of the message as a Coach line, or null when it's anything else. */
+export function coachView(paragraph: string): CoachView | null {
+  const p = paragraph.trim();
+  const r = /^\*\*The Coach researched the standard\*\* \((\d+) web lookups?(, kept in "Assistant memory")?\)\.(?: Target: ([\s\S]*?))?(?: Sources: (\S[\s\S]*))?$/.exec(p);
+  if (r) return { kind: "research", lookups: Number(r[1]), kept: !!r[2], target: (r[3] ?? "").trim(), sources: (r[4] ?? "").split(/,\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)) };
+  const g = /^\*\*Coach · (\d{1,3})\/100 · (accepted|sent back|coaching it through|still short after \d+ rounds)\.\*\*(?: \(([^)]*)\))?\s*([\s\S]*)$/.exec(p);
+  if (g) {
+    const parts = (g[3] ?? "")
+      .split(" · ")
+      .map((x) => /^(\w+) (\d+)\/(\d+)$/.exec(x.trim()))
+      .filter((m): m is RegExpExecArray => !!m)
+      .map((m) => ({ name: m[1]!, got: Number(m[2]), most: Number(m[3]) }));
+    const state = g[2] === "accepted" ? "accepted" : g[2] === "sent back" ? "sent back" : g[2] === "coaching it through" ? "coaching" : "short";
+    return { kind: "grade", score: Number(g[1]), state, parts, text: (g[4] ?? "").trim() };
+  }
+  const n = /^\*\*Coach · ([^*]+)\*\*\s*([\s\S]*)$/.exec(p);
+  if (n) return { kind: "note", text: `${n[1]!.trim()} ${n[2] ?? ""}`.trim() };
+  return null;
+}
+
+/** The message in pieces: Markdown between the Coach's lines, and the lines themselves read. */
+export function withCoachViews(text: string): ({ kind: "markdown"; text: string } | CoachView)[] {
+  const out: ({ kind: "markdown"; text: string } | CoachView)[] = [];
+  let md: string[] = [];
+  const flush = () => {
+    if (md.length) out.push({ kind: "markdown", text: md.join("\n\n") });
+    md = [];
+  };
+  for (const para of text.split(/\n{2,}/)) {
+    const v = /^\s*\*\*(Coach · |The Coach researched)/.test(para) ? coachView(para) : null;
+    if (v) {
+      flush();
+      out.push(v);
+    } else md.push(para);
+  }
+  flush();
+  return out;
+}

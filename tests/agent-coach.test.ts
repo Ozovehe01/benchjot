@@ -11,7 +11,7 @@ vi.mock("@/lib/server/session", () => ({
   readBody: async (request: Request, parse: (v: unknown) => { success: boolean; data?: unknown }) => parse(await request.json()).data,
 }));
 import { POST } from "@/app/api/agent/route";
-import { COACH_HEAD, MAX_COACH_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, coachDigest, coachRounds, isSerious, readCoach, readStandards, standardsIn, withStandards } from "@/lib/ai/coach";
+import { COACH_HEAD, MAX_COACH_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, coachDigest, coachLine, coachRounds, coachView, isSerious, readCoach, readStandards, researchLine, standardsIn, withCoachViews, withStandards } from "@/lib/ai/coach";
 import { MEMORY_INTRO, editMemory, memorySection } from "@/lib/ai/memory";
 
 const realFetch = globalThis.fetch;
@@ -211,5 +211,27 @@ describe("the experiment's memory", () => {
     const b = editMemory(a.text, "", "- Char-level beats BPE-2000 here (val 1.5 vs 5.2)");
     expect(b.text).not.toContain("Char-level");
     expect(memorySection("- likes plots").includes("<memory>\n- likes plots\n</memory>")).toBe(true);
+  });
+});
+
+describe("the Coach as the web app draws it", () => {
+  it("reads back its own lines: research and each kind of grade, with their parts", () => {
+    const r = coachView(researchLine({ lookups: 14, kept: true, target: "About 0.98 CV accuracy (sklearn docs).", sources: [SRC, "https://scikit-learn.org/stable/x.html"] }))!;
+    expect(r).toEqual({ kind: "research", lookups: 14, kept: true, target: "About 0.98 CV accuracy (sklearn docs).", sources: [SRC, "https://scikit-learn.org/stable/x.html"] });
+    const v = readCoach(JSON.stringify({ scores: { request: 20, validity: 24, result: 22, rigor: 12, evidence: 15 }, verdict: "accept", standard: "0.98 (https://x.org)" }))!;
+    expect(coachView(coachLine(v, false))).toEqual({ kind: "grade", score: 93, state: "accepted", parts: [{ name: "request", got: 20, most: 20 }, { name: "validity", got: 24, most: 25 }, { name: "result", got: 22, most: 25 }, { name: "rigor", got: 12, most: 15 }, { name: "evidence", got: 15, most: 15 }], text: "0.98 (https://x.org)" });
+    const back = readCoach(JSON.stringify({ scores: { request: 10, validity: 20, result: 5, rigor: 5, evidence: 10 }, verdict: "revise", problems: ["far below 0.98"] }))!;
+    expect(coachView(coachLine(back, false))).toMatchObject({ kind: "grade", score: 50, state: "sent back", text: "far below 0.98." });
+    expect(coachView(coachLine({ ...back, guide: "plan" }, false))).toMatchObject({ state: "coaching" });
+    expect(coachView(coachLine(back, true))).toMatchObject({ state: "short" });
+    expect(coachView("**Coach · couldn't review this time.** Ask again to have it reviewed.")).toEqual({ kind: "note", text: "couldn't review this time. Ask again to have it reviewed." });
+  });
+
+  it("splits an answer into Markdown and the Coach's cards, keeping the rest as it was", () => {
+    const text = `Done: 0.96.\n\n- one\n- two\n\n${researchLine({ lookups: 3, kept: false, target: "0.98", sources: [SRC] })}\n\nMore text.\n\n**Coach · 91/100 · accepted.** Fine.`;
+    const pieces = withCoachViews(text);
+    expect(pieces.map((p) => p.kind)).toEqual(["markdown", "research", "markdown", "grade"]);
+    expect(pieces[0]).toEqual({ kind: "markdown", text: "Done: 0.96.\n\n- one\n- two" });
+    expect(withCoachViews("Just **bold** text.")).toEqual([{ kind: "markdown", text: "Just **bold** text." }]);
   });
 });
