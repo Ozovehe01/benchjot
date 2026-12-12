@@ -166,13 +166,15 @@ export function refereeFeedback(v: RefereeVerdict, round: number): string {
 }
 
 /** The line the user reads about the Referee's grade. */
-export function refereeLine(v: RefereeVerdict, ended: boolean): string {
+/** mentor: past REVIEW_ROUNDS, when it leads with a plan ("guiding it through"); before that it only sends back. */
+export function refereeLine(v: RefereeVerdict, ended: boolean, mentor = false): string {
   const parts = v.parts ? ` (${Object.entries(v.parts).map(([k, n]) => `${k} ${n}/${SCORE_PARTS[k as keyof ScoreParts]}`).join(" · ")})` : "";
   if (v.verdict === "accept") return `**Referee · ${v.score}/100 · accepted.**${parts}${v.standard ? ` ${v.standard}` : ""}`;
-  const why = v.problems.slice(0, 3).join("; ");
+  // Each problem is a sentence of its own: ended with one stop, never ".;".
+  const why = v.problems.slice(0, 3).map((p) => p.trim().replace(/[\s.;]+$/, "")).filter(Boolean).join(". ");
   return ended
     ? `**Referee · ${v.score}/100 · still short after ${MAX_REFEREE_ROUNDS} rounds.**${parts}${why ? ` ${why}.` : ""}`
-    : `**Referee · ${v.score}/100 · ${v.guide ? "guiding it through" : "sent back"}.**${parts}${why ? ` ${why}.` : ""}`;
+    : `**Referee · ${v.score}/100 · ${mentor ? "guiding it through" : "sent back"}.**${parts}${why ? ` ${why}.` : ""}`;
 }
 
 /** What ask_referee reads: the request, the work so far, and the question. */

@@ -222,7 +222,9 @@ describe("the Referee as the web app draws it", () => {
     expect(refereeView(refereeLine(v, false))).toEqual({ kind: "grade", score: 93, state: "accepted", parts: [{ name: "request", got: 20, most: 20 }, { name: "validity", got: 24, most: 25 }, { name: "result", got: 22, most: 25 }, { name: "rigor", got: 12, most: 15 }, { name: "evidence", got: 15, most: 15 }], text: "0.98 (https://x.org)" });
     const back = readReferee(JSON.stringify({ scores: { request: 10, validity: 20, result: 5, rigor: 5, evidence: 10 }, verdict: "revise", problems: ["far below 0.98"] }))!;
     expect(refereeView(refereeLine(back, false))).toMatchObject({ kind: "grade", score: 50, state: "sent back", text: "far below 0.98." });
-    expect(refereeView(refereeLine({ ...back, guide: "plan" }, false))).toMatchObject({ state: "guiding" });
+    expect(refereeView(refereeLine({ ...back, guide: "plan" }, false))).toMatchObject({ state: "sent back" });
+    expect(refereeView(refereeLine({ ...back, guide: "plan" }, false, true))).toMatchObject({ state: "guiding" });
+    expect(refereeLine({ ...back, problems: ["First is weak.", "Second; ", "third"] }, false)).toContain("First is weak. Second. third.");
     expect(refereeView(refereeLine(back, true))).toMatchObject({ state: "short" });
     expect(refereeView("**Referee · couldn't review this time.** Ask again to have it reviewed.")).toEqual({ kind: "note", text: "couldn't review this time. Ask again to have it reviewed." });
   });

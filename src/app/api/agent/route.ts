@@ -194,7 +194,7 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
         const feedback = refereeFeedback(v, round);
         // Every call in the turn is answered: the finish with the review, the to-do list as noted.
         results = uses.length ? uses.map((b) => ({ id: String(b.id), text: b.name === "finish" ? feedback : "Plan noted." })) : [{ id: "", text: feedback }];
-        shown.push(refereeLine(v, false));
+        shown.push(refereeLine(v, false, mentor));
       } else if (ends && round >= MAX_REFEREE_ROUNDS && isSerious(all)) {
         return NextResponse.json({ ...reply, message: [...shown, reply.message, `**Referee · still short after ${MAX_REFEREE_ROUNDS} rounds.** The last review's problems are above.`].filter(Boolean).join("\n\n") });
       }
