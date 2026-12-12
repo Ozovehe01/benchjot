@@ -379,8 +379,8 @@ describe("step 1 of the context graph and the guardrails (20 Nov 2026, 2pm sessi
     expect(g.before([{ tool: "edit_cell", cell: 1, code: "lr=0.1" }])).toMatch(/set back to code it already had/);
   });
   it("the line under the composer says what's left of the day's requests", () => {
-    expect(aiUsedText(12)).toBe("38 of 50 AI requests left today · each step counts as one");
-    expect(aiUsedText(70)).toBe("0 of 50 AI requests left today · each step counts as one");
+    expect(aiUsedText(12)).toBe("58 of 70 AI requests left today · each step counts as one");
+    expect(aiUsedText(90)).toBe("0 of 70 AI requests left today · each step counts as one");
   });
 });
 

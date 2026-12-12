@@ -29,7 +29,7 @@ There's also an [Android app](https://github.com/Ozovehe01/benchjot-android) tha
 - Delete shows Undo for a few seconds, and deleted notes wait in Recently deleted for 30 days. Deleting one for good removes its saved figures and tables too. Notes can be pinned, and the list is grouped by date.
 - Notes, Figures, Data, Models and Map sit in a sidebar on a computer and in a tab bar on a phone.
 
-Everything is free, with no card. Fix and the Assistant run on Claude (Sonnet by default, or Haiku), on Benchjot's own Anthropic account: 50 AI requests a day and 1,000 credits (US$10 of Claude usage) a month per person. Finding related notes by meaning runs inside Supabase and doesn't count.
+Everything is free, with no card. Fix and the Assistant run on Claude (Sonnet by default, or Haiku), on Benchjot's own Anthropic account: 70 AI requests a day and 1,000 credits (US$10 of Claude usage) a month per person. Finding related notes by meaning runs inside Supabase and doesn't count.
 
 ## Run it locally
 
@@ -83,7 +83,7 @@ Fonts: Newsreader, Inter and JetBrains Mono, under the SIL Open Font License. Li
 - Server runs cost money on Modal, so GPU runs are capped at 10 a day per account, and at most 3 runs go at once. A GPU run counts one for each hour it may take (`# timeout:`).
 - The Models lab is limited per hour: 60 refreshes, 10 download links, 20 gets (each up to 15 GB, within 5 minutes) and 20 pushes to Hugging Face. Trying a model counts as a GPU run.
 - Python in the browser can only use what Pyodide supports. TensorFlow, PyTorch, JAX and similar libraries go to the server automatically.
-- AI is limited per account to 50 requests a day (each Assistant step, Fix or look at a figure is one) and 1,000 credits a month (one credit is one US cent of what Claude charged). Asking other notes is capped at 12 requests per request.
+- AI is limited per account to 70 requests a day (each Assistant step, Fix or look at a figure is one) and 1,000 credits a month (one credit is one US cent of what Claude charged). Asking other notes is capped at 12 requests per request.
 - Voice doesn't work in Firefox, which has no speech recognition.
 - Confirmation emails go through Gmail, so about 500 can go out a day.
 

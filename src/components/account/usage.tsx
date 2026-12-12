@@ -4,6 +4,7 @@
 // the server for the signed-in account, so another account shows its own. Counts only.
 import { Notice, Working } from "../ui";
 import { useEffect, useState } from "react";
+import { AI } from "@/config/app";
 
 export type UsageData = {
   ai_own_24h?: number;
@@ -54,7 +55,7 @@ export function Usage() {
       <Notice actions={[{ label: "Try again", onClick: () => setTries((n) => n + 1) }]}>Couldn’t load your usage. Check your connection.</Notice>
     );
   if (!u) return <Working label="Loading…" />;
-  const perDay = u.ai_per_day ?? 50;
+  const perDay = u.ai_per_day ?? AI.perDay;
   const used = u.ai_own_24h ?? 0;
   return (
     <div id="usage" className="scroll-mt-20 space-y-5">

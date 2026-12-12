@@ -10,7 +10,7 @@ export const APP_DESCRIPTION = "A research jotter for your code.";
 // month). Only answers that came back count. Prices: US dollars per million tokens (input, output,
 // cache write, cache read), as Anthropic lists them (2026-11).
 export const AI = {
-  perDay: 50,
+  perDay: 70,
   creditsPerMonth: 1_000,
   models: { sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" },
   defaultModel: "sonnet",

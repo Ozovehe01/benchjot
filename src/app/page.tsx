@@ -64,7 +64,7 @@ export default async function Home() {
               <ButtonLink href="/login?mode=signup" className="sm:w-auto">Start free</ButtonLink>
               <AndroidDownload className="justify-center" />
             </nav>
-            <p className="mt-4 text-[13px] text-faint">No card. Nothing to install. 50 AI requests and 10 GPU runs a day.</p>
+            <p className="mt-4 text-[13px] text-faint">No card. Nothing to install. 70 AI requests and 10 GPU runs a day.</p>
           </section>
 
           {/* The app itself, as it is. */}
