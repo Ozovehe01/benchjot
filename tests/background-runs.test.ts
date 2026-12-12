@@ -109,7 +109,8 @@ describe("POST /api/runs", () => {
     const inserted = arg(insert, "insert")![0] as Record<string, unknown>;
     expect(inserted).toMatchObject({ cell_id: CELL, limit_sec: 3600, meta: { language: "python", gpu: null, network: "datasets" } });
     expect(inserted.token_hash).toMatch(/^[0-9a-f]{64}$/);
-    const [code, d, , job] = startInBackground.mock.calls[0]!;
+    const [language, code, d, , job] = startInBackground.mock.calls[0]!;
+    expect(language).toBe("python");
     expect(code).toContain("import torch");
     expect(d.timeoutSec).toBe(3600);
     expect(job).toMatchObject({ callback: `https://benchjot.vercel.app/api/runs/${RUN_ID}/complete`, appHost: "benchjot.vercel.app", userId: "u1" });
@@ -121,13 +122,23 @@ describe("POST /api/runs", () => {
 
   it("no # timeout: line: the full hour; a cell's own limit is kept", async () => {
     await start(startReq("import torch"));
-    expect(startInBackground.mock.calls[0]![1].timeoutSec).toBe(3600);
+    expect(startInBackground.mock.calls[0]![2].timeoutSec).toBe(3600);
     await start(startReq("# timeout: 300\nimport torch"));
-    expect(startInBackground.mock.calls[1]![1].timeoutSec).toBe(300);
+    expect(startInBackground.mock.calls[1]![2].timeoutSec).toBe(300);
   });
 
-  it("other languages, and more than the active-run limit, are refused before anything starts", async () => {
-    expect((await start(startReq("int main(){}", "c"))).status).toBe(400);
+  it("every server language runs in the background, past the 4 minutes a waiting run gets", async () => {
+    expect((await start(startReq("// timeout: 2h\nint main(){ return 0; }", "c"))).status).toBe(200);
+    expect(startInBackground.mock.calls[0]![0]).toBe("c");
+    expect(startInBackground.mock.calls[0]![2].timeoutSec).toBe(7200);
+    expect((await start(startReq("x <- 1\nprint(x)", "r"))).status).toBe(200);
+    expect(startInBackground.mock.calls[1]![0]).toBe("r");
+    expect(startInBackground.mock.calls[1]![2].timeoutSec).toBe(3600);
+    expect((await start(startReq("console.log(1)", "javascript"))).status).toBe(400); // not a server language
+  });
+
+  it("more than the active-run limit is refused before anything starts", async () => {
+    startInBackground.mockClear();
     answer = (op) => (kind(op) === "select" ? { data: [{ id: "a", started_at: new Date().toISOString(), limit_sec: 600 }, { id: "b", started_at: new Date().toISOString(), limit_sec: 600 }, { id: "c", started_at: new Date().toISOString(), limit_sec: 600 }], error: null } : { data: null, error: null });
     const r = await json(await start(startReq("print(1)")));
     expect(r.status).toBe(429);
@@ -149,7 +160,7 @@ describe("POST /api/runs", () => {
     expect(rpc.mock.calls.some(([fn]) => fn === "run_take")).toBe(false);
     expect((await start(startReq(CNN))).status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("run_take", { per_day: 10, units: 1 });
-    expect(startInBackground.mock.calls[1]![1].gpu).toBe("T4");
+    expect(startInBackground.mock.calls[1]![2].gpu).toBe("T4");
     rpc.mockImplementation(async (fn: string) => ({ data: fn === "run_take" ? 3600 : null, error: null }) as never);
     const r = await json(await start(startReq(CNN)));
     expect(r.status).toBe(429);
@@ -176,10 +187,10 @@ describe("POST /api/runs", () => {
     expect((await start(startReq("# timeout: 6h\n" + CNN))).status).toBe(200);
     const lastTake = () => rpc.mock.calls.filter(([fn]) => fn === "run_take").at(-1);
     expect(lastTake()).toEqual(["run_take", { per_day: 10, units: 6 }]);
-    expect(startInBackground.mock.calls.at(-1)![1].timeoutSec).toBe(21600);
+    expect(startInBackground.mock.calls.at(-1)![2].timeoutSec).toBe(21600);
     expect((await start(startReq(CNN))).status).toBe(200);
     expect(lastTake()).toEqual(["run_take", { per_day: 10, units: 1 }]);
-    expect(startInBackground.mock.calls.at(-1)![1].timeoutSec).toBe(3600);
+    expect(startInBackground.mock.calls.at(-1)![2].timeoutSec).toBe(3600);
     rpc.mockImplementation(async (fn: string) => ({ data: fn === "run_take" ? 7200 : null, error: null }) as never);
     const r = await json(await start(startReq("# timeout: 6h\n" + CNN)));
     expect(r.status).toBe(429);

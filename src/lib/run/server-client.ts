@@ -213,7 +213,7 @@ export function followBackgroundRun(first: BackgroundRun, onOutput: (stream: Str
   };
 }
 
-/** Starts a Python run in the background (POST /api/runs), then follows it. */
+/** Starts a server run in the background (POST /api/runs), then follows it. */
 export function startBackgroundRun(language: string, code: string, cellId: string | undefined, onOutput: (stream: Stream, text: string) => void, onStatus: (s: string) => void, agent?: AgentRun, onLive?: (live: LiveRun | null) => void): RunHandle {
   const started = Date.now();
   let inner: RunHandle | null = null;

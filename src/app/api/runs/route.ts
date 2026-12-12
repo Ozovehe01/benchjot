@@ -1,4 +1,4 @@
-// POST /api/runs — start a background server run (Python, up to an hour, or 6 with # timeout:): answers at once
+// POST /api/runs — start a background server run (any server language; an hour, or what # timeout: asks, up to a day): answers at once
 // with the run (RunState); the page polls GET /api/runs/[id]; the sandbox sends its result to
 // /api/runs/[id]/complete, stored even if no page is open. Same checks as /api/run (run-prep.ts),
 // plus how many runs one user may have going (MAX_ACTIVE_RUNS).
@@ -19,7 +19,6 @@ const COLUMNS = "id, status, started_at, limit_sec, notice, result, error, sandb
 export async function POST(request: Request) {
   const run = await prepareRun(request, false);
   if (run instanceof NextResponse) return run;
-  if (run.language !== "python") return jsonError(400, "Background runs are for Python. Other languages run with /api/run.");
   const from = run.session.db.from;
   if (!from) return apiError("server", 500, "run_server");
 
@@ -55,7 +54,7 @@ export async function POST(request: Request) {
   const row = inserted.data;
   const origin = appOrigin(request);
   try {
-    const { sandboxId, note } = await startInBackground(run.code, run.directives, env, { callback: `${origin}/api/runs/${row.id}/complete`, token, appHost: new URL(origin).host, userId: run.session.userId });
+    const { sandboxId, note } = await startInBackground(run.language, run.code, run.directives, env, { callback: `${origin}/api/runs/${row.id}/complete`, token, appHost: new URL(origin).host, userId: run.session.userId });
     await from("server_runs").update({ sandbox_id: sandboxId, ...(note ? { meta: { ...meta, note } } : {}) }).eq("id", row.id);
   } catch (e) {
     console.error("background run start failed", e);

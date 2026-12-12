@@ -286,10 +286,10 @@ export function CellBlock({ cell, index, outcome = null, before, after, onBefore
     }
   }
 
-  /** A server run: Python in the background (it may outlast the page, up to an hour); R waits for its result. */
+  /** A server run, in the background for every language: it may outlast the page, for as long as its # timeout: line says (an hour without one). */
   async function serverRun(lang: string, code: string, onOutput: (stream: Stream, text: string) => void, agent?: AgentRun): Promise<RunHandle> {
     const client = await import("@/lib/run/server-client");
-    return lang === "python" ? client.startBackgroundRun(lang, code, cell.id, onOutput, setStatus, agent, setLiveRun) : client.runOnServer(lang, code, onOutput, setStatus, agent);
+    return client.startBackgroundRun(lang, code, cell.id, onOutput, setStatus, agent, setLiveRun);
   }
 
   /** Shows a finished run and saves it as the cell's last run; a background run's stored result is cleared once saved. */

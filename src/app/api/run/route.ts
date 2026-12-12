@@ -1,6 +1,6 @@
 // POST /api/run — run a cell on a Modal Sandbox and wait for its result (up to
-// SYNC_MAX_TIMEOUT_SEC): R cells, and the Android app. The web app runs Python as a background
-// run instead (/api/runs). Checks shared with it: lib/server/run-prep.ts.
+// SYNC_MAX_TIMEOUT_SEC): older Android builds. The web app and the Android app run every server
+// language as a background run instead (/api/runs). Checks shared with it: lib/server/run-prep.ts.
 import { NextResponse } from "next/server";
 import { runAndWait } from "@/lib/server/sandbox";
 import { prepareRun, refundGpuRun, runEnv, takeGpuRun } from "@/lib/server/run-prep";

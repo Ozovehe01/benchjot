@@ -133,22 +133,22 @@ async function userCache(m: ModalClient, userId: string | undefined, env: Record
 }
 
 /**
- * Starts a background run (Python): the sandbox's own command waits for its files, then bj_job.py
+ * Starts a background run (any server language): the sandbox's own command waits for its files, then bj_job.py
  * runs the code under its time limit and POSTs the raw result to `callback` with `token`. Returns
  * at once; the sandbox ends when the job has sent its result (or at its own deadline).
  * `appHost`: reachable whatever the cell's network says, so the result can come back.
  */
-export async function startOnModal(code: string, d: Directives, env: Record<string, string>, job: { callback: string; token: string; appHost: string; userId?: string }): Promise<{ sandboxId: string; note: string }> {
+export async function startOnModal(language: ServerLanguageId, code: string, d: Directives, env: Record<string, string>, job: { callback: string; token: string; appHost: string; userId?: string }): Promise<{ sandboxId: string; note: string }> {
   const m = modal();
-  const { sb, note } = await createSandbox(m, "python", d, {
+  const { sb, note } = await createSandbox(m, language, d, {
     ...sandboxOptions(d, 180, [job.appHost, ...dataHosts(env)]),
     env: { ...env, BJ_MAX_TOTAL_BYTES: String(SERVER_OUTPUT_BYTES) },
     command: ["sh", "-c", `while [ ! -f ${WORKDIR}/.go ]; do sleep 0.2; done; exec python3 -u ${WORKDIR}/.bj_job.py`],
   }, job.userId);
   try {
-    for (const [name, text] of Object.entries(sourceFiles("python", code, captureSource()))) await sb.filesystem.writeText(text, `${WORKDIR}/${name}`);
+    for (const [name, text] of Object.entries(sourceFiles(language, code, capturesOutputs(language) ? captureSource() : ""))) await sb.filesystem.writeText(text, `${WORKDIR}/${name}`);
     await sb.filesystem.writeText(jobSource(), `${WORKDIR}/.bj_job.py`);
-    await sb.filesystem.writeText(JSON.stringify({ command: buildCommand("python", d), callback: job.callback, token: job.token }), `${WORKDIR}/.job.json`);
+    await sb.filesystem.writeText(JSON.stringify({ command: buildCommand(language, d), callback: job.callback, token: job.token }), `${WORKDIR}/.job.json`);
     await sb.filesystem.writeText("", `${WORKDIR}/.go`);
     return { sandboxId: sb.sandboxId, note };
   } catch (e) {

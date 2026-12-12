@@ -488,7 +488,7 @@ describe("the agent knows its run's time limit", () => {
   it("tells a timed-out run the limit it hit and how to get through", () => {
     expect(timeoutAdvice("# timeout: 30m\ntrain()")).toContain("the 30 min its # timeout: line asked for");
     const d = timeoutAdvice("train()");
-    expect(d).toContain("1 hour for server Python");
+    expect(d).toContain("1 hour on the server");
     expect(d).toContain("Don't run it again unchanged");
   });
   it("the agent's prediction sets a server run's limit, never too short", () => {
@@ -511,7 +511,8 @@ describe("the agent knows its run's time limit", () => {
   });
   it("the rules ask for an estimate before long runs and give every limit", () => {
     expect(WHERE_RULE).toContain("you set each run's time limit, from your own prediction");
-    expect(WHERE_RULE).toContain("stop at 4 minutes");
+    expect(WHERE_RULE).not.toContain("4 minutes"); // every server language runs in the background
+    expect(WHERE_RULE).toContain("a run there, in any of its languages");
     expect(WHERE_RULE).not.toMatch(/6 hours/);
   });
 });
