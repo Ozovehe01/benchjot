@@ -53,7 +53,7 @@ describe("the Assistant asks Claude with native tools", () => {
     expect(b.model).toBe(AI.models.sonnet);
     // The note's tools, then the web's (run on Anthropic's side).
     expect(b.tools).toHaveLength(AGENT_TOOLS.length + 2);
-    expect((b.tools as { type?: string; name: string }[]).slice(-2)).toMatchObject([{ type: "web_search_20260209", name: "web_search" }, { type: "web_fetch_20260209", name: "web_fetch" }]);
+    expect((b.tools as { type?: string; name: string }[]).slice(-2)).toMatchObject([{ type: "web_search_20260318", name: "web_search" }, { type: "web_fetch_20260318", name: "web_fetch" }]);
     expect((b.tools as { name: string; input_schema: unknown }[])[0]).toMatchObject({ name: "add_cell", input_schema: { type: "object" } });
     expect(b.max_tokens).toBe(AGENT_STYLE.maxTokens);
     expect(b.temperature).toBeUndefined();

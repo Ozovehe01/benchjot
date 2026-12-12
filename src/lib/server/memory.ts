@@ -1,5 +1,6 @@
 // The Assistant's memory note, read and written as the user (RLS applies): lib/ai/memory.ts.
-import { MEMORY_TITLE, editMemory } from "@/lib/ai/memory";
+import { MEMORY_INTRO, MEMORY_MAX_CHARS, MEMORY_TITLE, editMemory } from "@/lib/ai/memory";
+import { withStandards } from "@/lib/ai/coach";
 import type { Session } from "./session";
 
 type Row = { id: string; notes: string };
@@ -42,4 +43,20 @@ export async function updateMemory(session: Session, noteId: string | undefined,
 async function projectOf(session: Session, noteId: string): Promise<string | null> {
   const r = await session.db.from!("notes").select("project_id").eq("id", noteId).maybeSingle();
   return ((r.data as { project_id: string | null } | null)?.project_id) ?? null;
+}
+
+/** Puts the Coach's standards card in the experiment's memory (replacing an older one); whether it was saved. */
+export async function saveStandards(session: Session, noteId: string | undefined, card: string): Promise<boolean> {
+  if (!session.db.from || !noteId) return false;
+  try {
+    const row = await find(session, noteId);
+    const text = withStandards(row?.notes ?? null, card, MEMORY_INTRO);
+    if (text.length > MEMORY_MAX_CHARS) return false;
+    const r = row
+      ? await session.db.from("notes").update({ notes: text, updated_at: new Date().toISOString() }).eq("id", row.id)
+      : await session.db.from("notes").insert({ title: MEMORY_TITLE, notes: text, parent_id: noteId, project_id: await projectOf(session, noteId) });
+    return !r.error;
+  } catch {
+    return false;
+  }
 }

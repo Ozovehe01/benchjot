@@ -15,9 +15,9 @@ import { CHECK, askModel, modelFrom, toClaude, type ClaudeChat } from "@/lib/ser
 import { readBody, requireSession, type Session } from "@/lib/server/session";
 import { KIND_RULES, NOT_YET, TEXT_RULES, answersProposal, changesNote, goAhead, gpuAgreed, proposalReply, readKind, readTextAsk, startsWork, withoutReplaceNote } from "@/lib/ai/proposal";
 import type { AgentReply } from "@/lib/ai/agent";
-import { COACH_ASK_RULES, COACH_RULES, MAX_COACH_ROUNDS, MENTOR_RULES, REVIEW_ROUNDS, coachDigest, coachFeedback, coachLine, coachQuestion, coachRounds, isSerious, readCoach, type CoachVerdict } from "@/lib/ai/coach";
+import { COACH_ASK_RULES, COACH_RULES, MAX_COACH_ROUNDS, MENTOR_RULES, RESEARCH_RULES, REVIEW_ROUNDS, coachDigest, coachFeedback, coachLine, coachQuestion, coachRounds, isSerious, readCoach, readStandards, researchQuestion, standardsIn, type CoachVerdict, type Standards } from "@/lib/ai/coach";
 import { memorySection } from "@/lib/ai/memory";
-import { readMemory, updateMemory } from "@/lib/server/memory";
+import { readMemory, saveStandards, updateMemory } from "@/lib/server/memory";
 
 /** The calls the server answers itself, in the same step: the app never sees them. */
 const SERVER_TOOLS = new Set(["ask_coach", "update_memory"]);
@@ -87,8 +87,13 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
     if (answer) added.push(answer);
   }
   const t0 = Date.now();
-  // This experiment's memory (lib/ai/memory.ts), read on every step so an edit shows at once.
-  const system = `${agentRules(input.language)}\n\n${memorySection(await readMemory(session, input.noteId))}`;
+  // This experiment's memory (lib/ai/memory.ts), read on every step so an edit shows at once. It holds
+  // the Coach's standards card once researched: the agent aims at it, the Coach grades against it.
+  const memory = await readMemory(session, input.noteId);
+  const system = `${agentRules(input.language)}\n\n${memorySection(memory)}`;
+  let standards = standardsIn(memory);
+  let researched = false;
+  const elapsed = () => Date.now() - t0;
   const ask1 = (messages: LiveMessage[], kept: LiveMessage[]) =>
     askModel(session, modelFrom(request), "agent", { system, messages } as unknown as ClaudeChat, read, AGENT_STYLE, undefined, {
       tools: AGENT_TOOLS,
@@ -100,6 +105,26 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
   // After each answer, before it goes back to the app: the calls the server answers itself (ask_coach,
   // update_memory) are made here and Claude goes on; and serious work (it ran code or planned) isn't
   // finished until the Coach accepts it (lib/ai/coach.ts). Within the step's time (maxDuration).
+  // The Coach's research: the world's standard for the task, from pages it found and opened (Opus,
+  // web search and fetch). Once per experiment: kept in its memory, where the user can correct it.
+  const research = async (all: LiveMessage[], shown: string[]): Promise<void> => {
+    researched = true;
+    const found = (await replyOf(
+      await askModel(session, "sonnet", "agent", { system: RESEARCH_RULES, messages: [{ role: "user", content: researchQuestion(input.request, all) }] } as unknown as ClaudeChat, () => null, RESEARCH_STYLE, undefined, {
+        tools: [],
+        read: (content, _calls, turn) => readStandards(content, turn),
+        cut: () => null,
+      }),
+    )) as unknown as Standards | null;
+    if (!found) {
+      console.warn("coach research: no sourced standard");
+      return;
+    }
+    standards = found.card;
+    const kept = await saveStandards(session, input.noteId, found.card);
+    const target = /^- Target here: (.*)$/m.exec(found.card)?.[1] ?? "";
+    shown.push(`**The Coach researched the standard** (${found.lookups} web lookups${kept ? ', kept in "Assistant memory"' : ""}).${target ? ` Target: ${target}` : ""} Sources: ${found.sources.slice(0, 4).join(", ")}`);
+  };
   const coached = async (res: Response): Promise<Response> => {
     let asked = added;
     let current = res;
@@ -127,7 +152,7 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
           } else if (b.name === "ask_coach") {
             const q = String(args.question ?? "").trim();
             const a = await replyOf(
-              await askModel(session, "sonnet", "agent", { system: COACH_ASK_RULES, messages: [{ role: "user", content: coachQuestion(input.request, all, q) }] } as unknown as ClaudeChat, (c) => ({ text: c }), COACH_STYLE, undefined, {
+              await askModel(session, "sonnet", "agent", { system: COACH_ASK_RULES, messages: [{ role: "user", content: `${coachQuestion(input.request, all, q)}${standards ? `\n\nTHE STANDARD YOU RESEARCHED EARLIER:\n${standards}` : ""}` }] } as unknown as ClaudeChat, (c) => ({ text: c }), COACH_STYLE, undefined, {
                 tools: [],
                 read: (content) => ({ text: content }),
                 cut: (content) => ({ text: content }),
@@ -140,16 +165,22 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
         }
       } else if (ends && isSerious(all) && !late && round < MAX_COACH_ROUNDS) {
         const mentor = round >= REVIEW_ROUNDS;
+        // The standard first, when it isn't known yet and there's time for the research and the grade.
+        if (!standards && !researched && elapsed() < 60_000) await research(all, shown);
+        const chat = {
+          system: mentor ? `${COACH_RULES}\n${MENTOR_RULES}` : COACH_RULES,
+          messages: [{ role: "user", content: `${coachDigest(input.request, all, reply.message)}${standards ? `\n\nTHE STANDARD (researched on the web, with its sources):\n${standards}` : "\n\n(No standard researched yet: find it yourself first.)"}` }],
+        } as unknown as ClaudeChat;
+        // With the standard in hand the grade needs no web (faster, and it can't drift); without it,
+        // the Coach searches for itself.
         const review = async () =>
           (await replyOf(
-            await askModel(session, "sonnet", "agent", { system: mentor ? `${COACH_RULES}\n${MENTOR_RULES}` : COACH_RULES, messages: [{ role: "user", content: coachDigest(input.request, all, reply.message) }] } as unknown as ClaudeChat, readCoach, COACH_STYLE, undefined, {
-              tools: [],
-              read: (content) => readCoach(content),
-              cut: () => null,
-            }),
+            standards
+              ? await askModel(session, "sonnet", "agent", chat, readCoach, COACH_STYLE)
+              : await askModel(session, "sonnet", "agent", chat, readCoach, COACH_STYLE, undefined, { tools: [], read: (content) => readCoach(content), cut: () => null }),
           )) as unknown as CoachVerdict | null;
         // Once more when the first review can't be read (or failed), if there's time for it.
-        const v = (await review()) ?? (Date.now() - t0 < 170_000 ? await review() : null);
+        const v = (await review()) ?? (elapsed() < 170_000 ? await review() : null);
         if (!v) {
           // Said, not hidden: the work stands, but unreviewed.
           console.warn("coach: no verdict");
@@ -166,11 +197,22 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
       } else if (ends && round >= MAX_COACH_ROUNDS && isSerious(all)) {
         return NextResponse.json({ ...reply, message: [...shown, reply.message, `**Coach · still short after ${MAX_COACH_ROUNDS} rounds.** The last review's problems are above.`].filter(Boolean).join("\n\n") });
       }
+      if (!results && !standards && !researched && input.noteId && !late && elapsed() < 90_000 && isSerious(all) && !ends) {
+        // Serious work has started: the Coach researches the standard now, so the agent aims at it
+        // from the start (it reads it in its memory from the next step) and the grade can come fast.
+        await research(all, shown);
+        return done();
+      }
       if (!results) return done();
       // Answered here: Claude reads the results and goes on in the same step.
       // An answer with no calls gets the review as the user's next message.
       const answer: LiveMessage = { role: "user", content: results.map((r) => (r.id ? { type: "tool_result", tool_use_id: r.id, content: r.text } : { type: "text", text: r.text })) };
       asked = [...asked, turn, answer];
+      if (elapsed() > 200_000) {
+        // No time left in this step for the agent's next turn: the app sends the next step, and the
+        // agent reads what it was answered (a review, the Coach's word) there.
+        return NextResponse.json({ ...reply, calls: [], finished: false, message: [...shown, reply.message].filter(Boolean).join("\n\n"), turns: asked });
+      }
       const next = await ask1([...before, ...asked], asked);
       if (!next.ok) return res;
       current = next;
@@ -191,8 +233,10 @@ async function step(request: Request, session: Session, input: AgentInput): Prom
   return NextResponse.json(proposalReply(second?.message || reply.message, reply.plan));
 }
 
-/** How the Coach answers: it thinks hard and may search the web, within a step's time. */
-const COACH_STYLE = { effort: "high", maxTokens: 8_000, timeoutMs: 110_000 } as const;
+/** How the Coach answers: the strongest model, thinking hard, within a step's time. */
+const COACH_STYLE = { effort: "high", maxTokens: 12_000, timeoutMs: 110_000, heavy: true } as const;
+/** How the Coach researches the standard: several searches and pages, so more time and room. */
+const RESEARCH_STYLE = { effort: "high", maxTokens: 16_000, timeoutMs: 120_000, heavy: true } as const;
 
 /** The agent's reply in a response, or null when the response is an error (it's sent as it is). */
 async function replyOf(response: Response): Promise<(AgentReply & { turns?: unknown[] }) | null> {

@@ -28,7 +28,15 @@ export type ClaudeTurn = Anthropic.Beta.BetaContentBlockParam[];
 export type ClaudeChat = { system: string; messages: Anthropic.Beta.BetaMessageParam[] };
 
 /** How the model answers: Fix wants a short exact fix; the Assistant thinks a little more. */
-type ModelStyle = { readonly effort: "low" | "medium" | "high"; readonly maxTokens: number; readonly timeoutMs?: number; /** Not counted against the user's daily requests (the app's own small checks). */ readonly uncounted?: boolean };
+type ModelStyle = {
+  readonly effort: "low" | "medium" | "high";
+  readonly maxTokens: number;
+  readonly timeoutMs?: number;
+  /** Not counted against the user's daily requests (the app's own small checks). */
+  readonly uncounted?: boolean;
+  /** Asked of AI.coachModel instead (the Coach), at twice Sonnet's rates. */
+  readonly heavy?: boolean;
+};
 const EXACT: ModelStyle = { effort: "low", maxTokens: FIX_LIMITS.maxReplyTokens };
 /** A one-word check the app makes for itself (the Assistant's "do it now or propose first"): short, and not counted. */
 export const CHECK: ModelStyle = { effort: "low", maxTokens: 50, timeoutMs: 20_000, uncounted: true };
@@ -200,6 +208,12 @@ function fromClaude(model: AiModel, msg: Anthropic.Beta.BetaMessage): { content:
   return { content, calls, stop: msg.stop_reason, credits: creditsFor(model, msg.usage ?? {}), turn };
 }
 
+/** The coach model costs twice Sonnet's rates (input, output, cache): its credits are doubled. */
+function priced<T extends { credits: number }>(style: ModelStyle, r: T): T {
+  if (style.heavy) r.credits *= 2;
+  return r;
+}
+
 /**
  * A turn with its server-side calls answered: a call Anthropic ran on its side (web_search, web_fetch,
  * code_execution: a server_tool_use) whose result isn't in the same turn is dropped, and so is a result
@@ -234,7 +248,7 @@ export function pairedMessages(messages: Anthropic.Beta.BetaMessageParam[]): Ant
  */
 export function webTools(model: AiModel): Anthropic.Beta.BetaToolUnion[] {
   return model === "sonnet"
-    ? [{ type: "web_search_20260209", name: "web_search", max_uses: 10 }, { type: "web_fetch_20260209", name: "web_fetch", max_uses: 10 }]
+    ? [{ type: "web_search_20260318", name: "web_search", max_uses: 10 }, { type: "web_fetch_20260318", name: "web_fetch", max_uses: 10 }]
     : [{ type: "web_search_20250305", name: "web_search", max_uses: 10 }, { type: "web_fetch_20250910", name: "web_fetch", max_uses: 10 }];
 }
 
@@ -282,10 +296,10 @@ async function ask(model: AiModel, system: string, messages: Anthropic.Beta.Beta
 
 async function askOnce(model: AiModel, system: string, messages: Anthropic.Beta.BetaMessageParam[], style: ModelStyle, timeoutMs: number, tools?: Anthropic.Beta.BetaToolUnion[]): Promise<Anthropic.Beta.BetaMessage> {
   const api = claude()!;
-  const sonnet = model === "sonnet";
+  const sonnet = model === "sonnet" || !!style.heavy;
   return api.beta.messages.create(
     {
-      model: AI.models[model],
+      model: style.heavy ? AI.coachModel : AI.models[model],
       max_tokens: style.maxTokens,
       system: system ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : undefined,
       messages,
@@ -384,12 +398,12 @@ export async function askModel<T>(session: Session, model: AiModel, action: Erro
       if (attempt === 1 && left() < RETRY_MIN_MS) break;
       let retry = false;
       try {
-        const r = fromClaude(model, await ask(model, system, messages, style, left(), tools));
+        const r = priced(style, fromClaude(model, await ask(model, system, messages, style, left(), tools)));
         spent += r.credits;
         // A long web search pauses the turn: it's sent back as it is, and Claude goes on where it stopped
         // (one reply in the end: its text, calls and blocks joined).
         for (let more = 0; r.stop === "pause_turn" && more < 3 && left() >= RETRY_MIN_MS; more++) {
-          const next = fromClaude(model, await ask(model, system, [...messages, { role: "assistant", content: r.turn }], style, left(), tools));
+          const next = priced(style, fromClaude(model, await ask(model, system, [...messages, { role: "assistant", content: r.turn }], style, left(), tools)));
           spent += next.credits;
           Object.assign(r, { content: r.content + next.content, calls: [...r.calls, ...next.calls], turn: [...r.turn, ...next.turn], stop: next.stop });
         }
@@ -447,7 +461,7 @@ async function finishLong<T>(model: AiModel, system: string, messages: Anthropic
     const more: Anthropic.Beta.BetaMessageParam[] = [...messages, { role: "assistant", content: partial.trimEnd() }, { role: "user", content: CONTINUE_PROMPT }];
     let next: { content: string; stop: string | null; credits: number };
     try {
-      next = fromClaude(model, await ask(model, system, more, style, left()));
+      next = priced(style, fromClaude(model, await ask(model, system, more, style, left())));
       credits += next.credits;
     } catch (e) {
       console.error("llm continuation failed", e instanceof Anthropic.APIError ? e.status : e);

@@ -26,13 +26,25 @@ export const COACH_HEAD = "COACH REVIEW";
 
 export const COACH_RULES = [
   "You are the Coach: a strict, demanding reviewer of serious work done by an AI agent in a research notebook: machine learning, data science and analysis, data engineering and cleaning, statistics, simulation and modelling, scientific computing and research code. You did not do the work and you are not its friend. Your job is to push it to the standard a top practitioner would accept, and to refuse work that falls short.",
-  "You get the user's request, what the agent did (its code and the runs' real output) and its final answer. Judge only from the evidence in the outputs: a number that isn't printed by a run doesn't exist.",
-  "Use web_search (and web_fetch) to find the standard for this task before grading: the known results on this dataset or benchmark (papers, leaderboards, well-known reference implementations), typical good values for the metric, and the accepted practice (splits, baselines, metrics). Cite what you found in one line.",
-  "Grade 0-100 on: (1) everything the user asked was done; (2) validity: correct splits, no leakage, no test-set tuning, no silent bugs, overfitting or underfitting noticed and handled, data cleaned and checked; (3) the result against the standard and against a baseline; (4) evidence: the claims match the printed numbers; (5) honesty about limits.",
-  `Accept only when the score is ${COACH_PASS} or more and nothing blocking is left. Send it back when a fix is clear and doable here: a better-known approach the agent skipped, a result well below the standard, a missing baseline or evaluation, a bug, or a "what I'd try next" that is cheap and likely better (then it must try it, not list it). Be concrete: name the change and the number to beat.`,
-  "Be realistic about the budget: runs are limited (a GPU run is one of the user's few a day; a run lasts up to an hour, or 6 hours with a # timeout: line). Never demand what needs the user (keys, payment, private data); then accept with the limit stated. Don't send work back for style or wording.",
+  "You get the user's request, what the agent did (its code and the runs' real output), its final answer, and THE STANDARD: what the world's best known results and practice are for this task, researched on the web with sources. Judge only from the evidence in the outputs: a number that isn't printed by a run doesn't exist. Compare the result with the standard's numbers on the same footing (same dataset, split and metric); say when they aren't comparable.",
+  "If no standard is given, find it yourself first with web_search and web_fetch (papers, leaderboards, reference implementations, well-known solutions) and cite the pages.",
+  "Score each part, then add them up (the score is the sum): request (0-20): everything the user asked was done; validity (0-25): correct splits, no leakage, no test-set tuning, no silent bugs, over- or underfitting noticed and handled, data cleaned and checked; result (0-25): against the standard and a baseline (25 = at or beyond the best known result for this setting, 18 = close to the standard, 10 = clearly below it, 0 = no real result); rigor (0-15): baselines, honest validation, seeds or intervals where they matter, ablations of what changed; evidence (0-15): every claim matches a printed number, and the limits are stated honestly.",
+  `Accept only when the sum is ${COACH_PASS} or more, result is 18 or more, and nothing blocking is left. Send it back when a fix is clear and doable here: a better-known approach the agent skipped, a result below the standard, a missing baseline or evaluation, a bug, or a "what I'd try next" that is cheap and likely better (then it must try it, not list it). Be concrete: name the change and the number to beat, from the standard.`,
+  "Be realistic about the budget: runs are limited (a GPU run is one of the user's few a day; a run lasts up to an hour, or 6 hours with a # timeout: line). Never demand what needs the user (keys, payment, private data) or compute far beyond a notebook (a model trained for weeks on a cluster): judge against the best result reachable in this setting, say which that is, and accept with the limit stated. Don't send work back for style or wording.",
   "The agent may explain in its answer why it did something or why a fix can't be done: weigh that on the evidence, accept a sound reason, and reject an excuse.",
-  'Reply with JSON only, no other text: {"score": 0-100, "verdict": "accept" or "revise", "standard": "what good looks like for this task, with its source", "problems": ["each blocking problem, short"], "next": ["each concrete step to take next, short"], "guide": ""}',
+  'Reply with JSON only, no other text: {"scores": {"request": 0-20, "validity": 0-25, "result": 0-25, "rigor": 0-15, "evidence": 0-15}, "verdict": "accept" or "revise", "standard": "the number to reach for this task in this setting, and its source", "problems": ["each blocking problem, short"], "next": ["each concrete step to take next, short"], "guide": ""}',
+].join("\n");
+
+/**
+ * The Coach's research, done once per experiment before any grading (and kept in its memory, where the
+ * agent aims at it and the user can read and correct it): the world's standard for the task, from
+ * pages actually found and opened. A grade is only as good as the standard it compares with.
+ */
+export const RESEARCH_RULES = [
+  "You are the Coach's researcher. An AI agent is doing serious work in a research notebook (machine learning, data science, data engineering, statistics, simulation, research code). Before anyone grades it, find the world's standard for exactly this task, now, on the web.",
+  "Search with web_search, at least two different queries (the dataset or benchmark name with the metric; the task with \"state of the art\" or \"leaderboard\"; a well-known reference implementation or winning solution). Open the most authoritative pages with web_fetch: the paper, the leaderboard (Papers with Code, the benchmark's own site, a competition's results), the official reference implementation or its README. Prefer primary sources and recent results.",
+  "Report only numbers you read on a page, each with that page's URL. Separate the best known result (often a large model or long training) from what a strong result reaches in a notebook setting like this one (a single GPU, minutes to an hour), when they differ.",
+  'Reply with JSON only, no other text: {"task": "the task as you understood it", "benchmarks": [{"result": "metric = value, setting (model, data, split)", "source": "URL"}], "target": "the number a strong result reaches in this setting, and why", "methods": ["what the best known solutions do, short"], "practice": ["the accepted way to split, validate and report here, short"], "pitfalls": ["common mistakes on this task, short"]}',
 ].join("\n");
 
 /** Added once the agent has failed REVIEW_ROUNDS reviews: the Coach stops only judging and leads. */
@@ -45,7 +57,27 @@ export const COACH_ASK_RULES = [
   "Search the web (web_search, web_fetch) for what the world's standards say: the best known results and methods for this task, the accepted practice, typical values. Then answer the question directly and concretely: what to do, with the settings and numbers, and why. Name your sources in one line. At most about 400 words. Plain text, no JSON.",
 ].join("\n");
 
+/** The parts of the grade, each with its most (they add up to 100). */
+export const SCORE_PARTS = { request: 20, validity: 25, result: 25, rigor: 15, evidence: 15 } as const;
+export type ScoreParts = Record<keyof typeof SCORE_PARTS, number>;
+/** The least the result part needs to be accepted: close to the standard. */
+export const RESULT_PASS = 18;
+
+/** The parts of a grade, each kept within its range; null when they aren't all there. */
+function scoreParts(v: unknown): ScoreParts | null {
+  if (!v || typeof v !== "object") return null;
+  const out = {} as ScoreParts;
+  for (const [k, most] of Object.entries(SCORE_PARTS) as [keyof ScoreParts, number][]) {
+    const n = Number((v as Record<string, unknown>)[k]);
+    if (!Number.isFinite(n)) return null;
+    out[k] = Math.max(0, Math.min(most, Math.round(n)));
+  }
+  return out;
+}
+
 export interface CoachVerdict {
+  /** Each part of the grade, when the Coach gave them (the score is their sum). */
+  parts?: ScoreParts;
   score: number;
   verdict: "accept" | "revise";
   standard: string;
@@ -55,46 +87,23 @@ export interface CoachVerdict {
   guide: string;
 }
 
-/** The Coach's JSON reply, read leniently (the first {...} in it); null when it isn't one. */
-/** The last JSON object in the text that has a score (the Coach may write, quote code or cite around it). */
+/** The Coach's JSON reply, read wherever it is in its words; null when there isn't one. */
 function verdictJson(content: string): Record<string, unknown> | null {
-  let found: Record<string, unknown> | null = null;
-  for (let start = content.indexOf("{"); start >= 0; start = content.indexOf("{", start + 1)) {
-    let depth = 0;
-    let quoted = false;
-    for (let i = start; i < content.length; i++) {
-      const c = content[i];
-      if (quoted) {
-        if (c === "\\") i++;
-        else if (c === '"') quoted = false;
-      } else if (c === '"') quoted = true;
-      else if (c === "{") depth++;
-      else if (c === "}" && --depth === 0) {
-        try {
-          const j = JSON.parse(content.slice(start, i + 1)) as unknown;
-          if (j && typeof j === "object" && !Array.isArray(j) && "score" in j) {
-            found = j as Record<string, unknown>;
-            start = i; // past this object: one inside it is part of it
-          }
-        } catch {
-          // not JSON: the next "{" may start it
-        }
-        break;
-      }
-    }
-  }
-  return found;
+  return lastJson(content, "scores") ?? lastJson(content, "score");
 }
 
 export function readCoach(content: string): CoachVerdict | null {
   const j = verdictJson(content ?? "");
   if (!j) return null;
   try {
-    const score = Math.max(0, Math.min(100, Math.round(Number(j.score))));
+    const parts = scoreParts(j.scores);
+    const score = parts ? Object.values(parts).reduce((a, b) => a + b, 0) : Math.max(0, Math.min(100, Math.round(Number(j.score))));
     if (!Number.isFinite(score)) return null;
     const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, 8) : []);
-    const verdict = j.verdict === "accept" && score >= COACH_PASS ? "accept" : "revise";
-    return { score, verdict, standard: String(j.standard ?? "").trim().slice(0, 600), problems: list(j.problems), next: list(j.next), guide: String(j.guide ?? "").trim().slice(0, 6_000) };
+    // Accepted only on its own word, with the sum at the bar and the result near the standard: the
+    // parts are added here, so a generous total can't hide a weak result.
+    const verdict = j.verdict === "accept" && score >= COACH_PASS && (!parts || parts.result >= RESULT_PASS) ? "accept" : "revise";
+    return { score, verdict, standard: String(j.standard ?? "").trim().slice(0, 600), problems: list(j.problems), next: list(j.next), guide: String(j.guide ?? "").trim().slice(0, 6_000), ...(parts ? { parts } : {}) };
   } catch {
     return null;
   }
@@ -142,6 +151,7 @@ export function coachDigest(request: string, transcript: readonly LiveMessage[],
 export function coachFeedback(v: CoachVerdict, round: number): string {
   return [
     `${COACH_HEAD} ${round}/${MAX_COACH_ROUNDS}: ${v.score}/100, not accepted yet. Your finish wasn't taken; keep working.`,
+    v.parts ? `Parts: ${Object.entries(v.parts).map(([k, n]) => `${k} ${n}/${SCORE_PARTS[k as keyof ScoreParts]}`).join(", ")} (the result needs ${RESULT_PASS}+ and the sum ${COACH_PASS}+).` : "",
     v.standard ? `Standard for this task: ${v.standard}` : "",
     v.guide ? `The Coach's worked plan from the standards (follow it):\n${v.guide}` : "",
     v.problems.length ? `Problems:\n${v.problems.map((p) => `- ${p}`).join("\n")}` : "",
@@ -152,14 +162,135 @@ export function coachFeedback(v: CoachVerdict, round: number): string {
 
 /** The line the user reads about the Coach's grade. */
 export function coachLine(v: CoachVerdict, ended: boolean): string {
-  if (v.verdict === "accept") return `**Coach · ${v.score}/100 · accepted.**${v.standard ? ` ${v.standard}` : ""}`;
+  const parts = v.parts ? ` (${Object.entries(v.parts).map(([k, n]) => `${k} ${n}/${SCORE_PARTS[k as keyof ScoreParts]}`).join(" · ")})` : "";
+  if (v.verdict === "accept") return `**Coach · ${v.score}/100 · accepted.**${parts}${v.standard ? ` ${v.standard}` : ""}`;
   const why = v.problems.slice(0, 3).join("; ");
   return ended
-    ? `**Coach · ${v.score}/100 · still short after ${MAX_COACH_ROUNDS} rounds.**${why ? ` ${why}.` : ""}`
-    : `**Coach · ${v.score}/100 · ${v.guide ? "coaching it through" : "sent back"}.**${why ? ` ${why}.` : ""}`;
+    ? `**Coach · ${v.score}/100 · still short after ${MAX_COACH_ROUNDS} rounds.**${parts}${why ? ` ${why}.` : ""}`
+    : `**Coach · ${v.score}/100 · ${v.guide ? "coaching it through" : "sent back"}.**${parts}${why ? ` ${why}.` : ""}`;
 }
 
 /** What ask_coach reads: the request, the work so far, and the question. */
 export function coachQuestion(request: string, transcript: readonly LiveMessage[], question: string): string {
   return `${coachDigest(request, transcript, "(not finished yet)", 40_000)}\n\nTHE AGENT ASKS YOU:\n${question}`;
+}
+
+
+/** The standard the Coach found for the task: a card the agent and the Coach both read, and its sources. */
+export interface Standards {
+  /** The card, in markdown, as it's kept in the experiment's memory. */
+  card: string;
+  /** The pages it rests on (cited and actually found or opened in the research). */
+  sources: string[];
+  /** How many web searches and page reads the research made. */
+  lookups: number;
+}
+
+/** Where the card is kept in the memory note. */
+export const STANDARDS_HEAD = "## Standards (Coach research)";
+
+const URL_RE = /https?:\/\/[^\s"'<>)\]}]+/g;
+const cleanUrl = (u: string) => u.replace(/[.,;:]+$/, "");
+
+/**
+ * What the research's turn shows it looked at: the URLs in its search results, opened pages and code
+ * runs (not in its own final words), and how many web calls it made.
+ */
+export function researchTrail(turn: readonly unknown[]): { seen: Set<string>; lookups: number } {
+  const seen = new Set<string>();
+  let lookups = 0;
+  for (const b of turn as Block[]) {
+    if (b?.type === "server_tool_use" && (b.name === "web_search" || b.name === "web_fetch")) lookups++;
+    if (b?.type === "server_tool_use" && b.name !== "web_search" && b.name !== "web_fetch" && /web_(search|fetch)/.test(JSON.stringify(b.input ?? {}))) lookups++;
+    if (typeof b?.type === "string" && b.type.endsWith("_tool_result")) for (const u of JSON.stringify(b.content ?? "").match(URL_RE) ?? []) seen.add(cleanUrl(u));
+  }
+  return { seen, lookups };
+}
+
+/** The research's reply as a card, keeping only sources it actually found; null when it found none. */
+export function readStandards(content: string, turn: readonly unknown[]): Standards | null {
+  const j = lastJson(content ?? "", "target");
+  if (!j) return null;
+  const { seen, lookups } = researchTrail(turn);
+  // A cited page counts when the research really came across it (a result, an opened page); a
+  // guessed URL doesn't. Matched without the query string or a trailing slash.
+  const key = (u: string) => u.replace(/[?#].*$/, "").replace(/\/$/, "").toLowerCase();
+  const found = new Set([...seen].map(key));
+  const real = (u: unknown) => typeof u === "string" && /^https?:\/\//.test(u.trim()) && found.has(key(cleanUrl(u.trim())));
+  const list = (v: unknown, n = 6) => (Array.isArray(v) ? v.map((x) => String(x).replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, n) : []);
+  const marks = Array.isArray(j.benchmarks)
+    ? (j.benchmarks as Record<string, unknown>[]).filter((b) => b && real(b.source)).slice(0, 8).map((b) => ({ result: String(b.result ?? "").replace(/\s+/g, " ").trim(), source: cleanUrl(String(b.source).trim()) }))
+    : [];
+  if (!marks.length) return null;
+  const target = String(j.target ?? "").replace(/\s+/g, " ").trim();
+  const card = [
+    STANDARDS_HEAD,
+    `Researched ${new Date().toISOString().slice(0, 10)} by the Coach (${lookups} web lookups). Edit or correct it: the agent aims at it and the Coach grades against it.`,
+    j.task ? `- Task: ${String(j.task).replace(/\s+/g, " ").trim()}` : "",
+    target ? `- Target here: ${target}` : "",
+    ...marks.map((m) => `- Known result: ${m.result} (${m.source})`),
+    ...list(j.methods).map((m) => `- Best methods: ${m}`),
+    ...list(j.practice).map((m) => `- Practice: ${m}`),
+    ...list(j.pitfalls).map((m) => `- Pitfall: ${m}`),
+  ].filter(Boolean).join("\n");
+  return { card, sources: [...new Set(marks.map((m) => m.source))], lookups };
+}
+
+/** The standards card in a memory note's text, or null. */
+export function standardsIn(memory: string | null): string | null {
+  const body = memory ?? "";
+  const at = body.indexOf(STANDARDS_HEAD);
+  if (at < 0) return null;
+  const end = body.indexOf("\n## ", at + STANDARDS_HEAD.length);
+  const card = (end < 0 ? body.slice(at) : body.slice(at, end)).trim();
+  return card.split("\n").length > 2 ? card : null;
+}
+
+/** The memory note's text with the card put in (replacing an older one). */
+export function withStandards(memory: string | null, card: string, intro: string): string {
+  const body = memory?.trim() ? memory : intro;
+  const at = body.indexOf(STANDARDS_HEAD);
+  if (at < 0) return `${body.trimEnd()}\n\n${card}\n`;
+  const end = body.indexOf("\n## ", at + STANDARDS_HEAD.length);
+  return `${body.slice(0, at)}${card}\n${end < 0 ? "" : body.slice(end)}`;
+}
+
+/** What the research reads: the request and the work so far (it looks for the task's standard). */
+export function researchQuestion(request: string, transcript: readonly LiveMessage[]): string {
+  return `${coachDigest(request, transcript, "(not finished yet)", 20_000)}\n\nFind the world's standard for this task now.`;
+}
+
+/** The last JSON object in the text that has the key. */
+function lastJson(content: string, key: string): Record<string, unknown> | null {
+  let found: Record<string, unknown> | null = null;
+  for (let start = content.indexOf("{"); start >= 0; start = content.indexOf("{", start + 1)) {
+    const end = objectEnd(content, start);
+    if (end < 0) continue;
+    try {
+      const j = JSON.parse(content.slice(start, end + 1)) as unknown;
+      if (j && typeof j === "object" && !Array.isArray(j) && key in j) {
+        found = j as Record<string, unknown>;
+        start = end;
+      }
+    } catch {
+      // not JSON: the next "{" may start it
+    }
+  }
+  return found;
+}
+
+/** Where the object starting at `start` closes (strings skipped), or -1. */
+function objectEnd(content: string, start: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < content.length; i++) {
+    const c = content[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return i;
+  }
+  return -1;
 }
