@@ -29,6 +29,19 @@ export type ImageId = keyof typeof IMAGES;
  */
 export const PYTHON_PREINSTALLED: readonly string[] = pythonImage.packages;
 /** The import name → the preinstalled distribution, for messages ("tensorflow" from "tensorflow[and-cuda]==2.21.0"). */
+/**
+ * The server's versions of the libraries whose APIs move fastest ("transformers 5.23.0, …"), from
+ * the image's pins: the agent writes for these, not for older examples it remembers.
+ */
+export const FAST_MOVING = ["transformers", "datasets", "peft", "trl", "accelerate", "sentence-transformers", "torch", "keras", "tensorflow", "jax", "duckdb", "polars", "pandas", "numpy", "scikit-learn", "xgboost", "lightgbm", "optuna", "pyarrow"] as const;
+export function serverVersions(): string {
+  const pins = new Map<string, string>();
+  for (const p of pythonImage.packages) {
+    const m = /^([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?==([^\s;]+)$/.exec(p);
+    if (m) pins.set(m[1]!.toLowerCase(), m[2]!);
+  }
+  return FAST_MOVING.filter((n) => pins.has(n)).map((n) => `${n} ${pins.get(n)}`).join(", ");
+}
 export const PYTHON_PREINSTALLED_NAMES: readonly string[] = pythonImage.packages.map((p) => p.replace(/[[=<>!~].*$/, "").toLowerCase());
 
 /**

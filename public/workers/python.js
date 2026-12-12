@@ -87,6 +87,17 @@ async function prepare(py, id, code) {
     },
     errorCallback: (m) => details.push(m),
   });
+  // pandas reads and writes Parquet (the format Data saves in) through an engine it imports only
+  // when asked, so the code's imports never name one: load Pyodide's fastparquet for any code that
+  // mentions parquet (the Assistant's device runs failed on "Missing optional dependency" without it).
+  if (/parquet/i.test(code) && !/^\s*(import|from)\s+(pyarrow|fastparquet)\b/m.test(code)) {
+    await py.loadPackage("fastparquet", {
+      messageCallback: (m) => {
+        const f = /^Failed to load (.+)$/.exec(m);
+        if (f) failed.push(f[1]);
+      },
+    });
+  }
   if (failed.length) throw new SetupError(`Couldn't download Python packages (${failed.join(", ")}). ${OFFLINE_HINT}\n${details.join("\n")}`);
   await installFromPypi(py, id, code);
   const globals = py.toPy({ __bj_code: code });

@@ -516,3 +516,20 @@ describe("the agent knows its run's time limit", () => {
     expect(WHERE_RULE).not.toMatch(/6 hours/);
   });
 });
+
+describe("library versions", () => {
+  it("the rules give the server's versions of fast-moving libraries", async () => {
+    const { libraryGuide } = await import("@/lib/ai/agent");
+    const { serverVersions } = await import("@/lib/run/server-languages");
+    expect(serverVersions()).toMatch(/transformers \d+\.\d+/);
+    expect(serverVersions()).toMatch(/duckdb \d+\.\d+/);
+    expect(libraryGuide("python")).toContain(`Versions on the server: ${serverVersions()}`);
+  });
+  it("a run that failed on a changed API is told to check the real signature", async () => {
+    const { runReport } = await import("@/lib/ai/agent");
+    const cell = (stderr: string) => ({ language: "python", content: "train()", note_before: "", note_after: "", last_run: { outcome: "error", ms: 2000, stdout: "", stderr, error_line: stderr, outputs: null, at: "", hash: "" } }) as never;
+    expect(runReport(1, cell("TypeError: TrainingArguments.__init__() got an unexpected keyword argument 'evaluation_strategy'"))).toContain("library API that changed");
+    expect(runReport(1, cell("AttributeError: 'NoneType' object has no attribute 'shape'"))).not.toContain("library API that changed");
+    expect(runReport(1, cell("KeyError: 'N'"))).not.toContain("library API that changed");
+  });
+});
