@@ -294,6 +294,20 @@ describe("native tool calling and the completion gate (20 Nov 2026: it kept stop
     expect(end.steps.at(-1)!.message).toBe("It prints 2.");
     expect(unfinishedCells((await note.read()).cells, { added: [], changed: [{ id: "u1", code: "print(1)" }], note: [] })).toBeNull();
   });
+  it("each step names the note, through a wrapper that reads it late too (its memory and the Coach's standards are kept by it)", async () => {
+    const { note } = fakeNote([cell("u1", "print(1)")]);
+    const current = { ...note, id: "11111111-1111-4111-8111-111111111111" };
+    // As the Assistant panel passes it: a stable object that reads the latest note when asked.
+    const wrapped: AgentNote = {
+      ...note,
+      get id() {
+        return current.id;
+      },
+    };
+    const bodies: { noteId?: string }[] = [];
+    await runAgent("what does cell 1 print?", wrapped, async (b) => (bodies.push(structuredClone(b) as never), { message: "It prints 1.", calls: [], done: true }), () => {}, { added: [], changed: [], note: [] }, new AbortController().signal);
+    expect(bodies[0]!.noteId).toBe(current.id);
+  });
   it("a plain answer to a question needs no finish: one request, no nudge", async () => {
     const { note } = fakeNote([cell("u1", "print(1)")]);
     let asked = 0;
