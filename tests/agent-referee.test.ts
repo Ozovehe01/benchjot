@@ -11,7 +11,7 @@ vi.mock("@/lib/server/session", () => ({
   readBody: async (request: Request, parse: (v: unknown) => { success: boolean; data?: unknown }) => parse(await request.json()).data,
 }));
 import { POST } from "@/app/api/agent/route";
-import { REFEREE_HEAD, MAX_REFEREE_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, refereeDigest, refereeLine, refereeRounds, refereeView, isSerious, readReferee, readStandards, researchLine, standardsIn, withRefereeViews, withStandards } from "@/lib/ai/referee";
+import { REFEREE_HEAD, MAX_REFEREE_ROUNDS, REVIEW_ROUNDS, STANDARDS_HEAD, refereeDigest, refereeLine, refereeRounds, refereeView, isSerious, readReferee, readStandards, researchLine, isWriteUp, standardsIn, withRefereeViews, withStandards } from "@/lib/ai/referee";
 import { MEMORY_INTRO, editMemory, memorySection } from "@/lib/ai/memory";
 
 const realFetch = globalThis.fetch;
@@ -37,6 +37,8 @@ const SRC = "https://github.com/karpathy/nanoGPT";
 const found = (source: string) => [
   { type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: { query: "tiny shakespeare char val loss" } },
   { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: [{ type: "web_search_result", url: SRC, title: "nanoGPT", encrypted_content: "x" }] },
+  { type: "server_tool_use", id: "srvtoolu_2", name: "web_fetch", input: { url: SRC } },
+  { type: "web_fetch_tool_result", tool_use_id: "srvtoolu_2", content: { type: "web_fetch_result", url: SRC, content: { type: "document", source: { type: "text", media_type: "text/plain", data: "nanoGPT README" } } } },
   { type: "text", text: JSON.stringify({ task: "char-level GPT on Tiny Shakespeare", benchmarks: [{ result: "val loss 1.47 (6 layers, 384 wide)", source }], target: "about 1.5 val loss in minutes on one GPU", methods: ["char-level, dropout 0.2"], practice: ["90/10 split"], pitfalls: ["double-shifted labels"] }) },
 ];
 const RESEARCH = found(SRC);
@@ -82,7 +84,7 @@ describe("the Referee", () => {
     expect(JSON.stringify(bodies[1]!.system)).toContain("the Referee's researcher");
     expect((bodies[1] as { model?: string }).model).toBe("claude-opus-5-5");
     expect(bodies[1]!.tools!.map((t) => t.name)).toEqual(["web_search", "web_fetch"]);
-    expect(reply.message).toContain("**The Referee researched the standard** (1 web lookups)");
+    expect(reply.message).toContain("**The Referee researched the standard** (2 web lookups)");
     expect(reply.message).toContain(SRC);
     // Then the grade: a separate ask with the standard and its sources, the real outputs, no web needed.
     expect(JSON.stringify(bodies[2]!.system)).toContain("You are the Referee");
@@ -177,12 +179,12 @@ describe("the Referee", () => {
   });
 
   it("keeps only sources the research really found, and the card lives in the memory note", () => {
-    const s = readStandards(String((RESEARCH[2] as { text: string }).text), RESEARCH)!;
+    const s = readStandards(String((RESEARCH.at(-1) as { text: string }).text), RESEARCH)!;
     expect(s.sources).toEqual([SRC]);
-    expect(s.lookups).toBe(1);
+    expect(s.lookups).toBe(2);
     expect(s.card.startsWith(STANDARDS_HEAD)).toBe(true);
     expect(s.card).toContain("- Target here: about 1.5 val loss in minutes on one GPU");
-    expect(readStandards(String((RESEARCH[2] as { text: string }).text), [])).toBeNull();
+    expect(readStandards(String((RESEARCH.at(-1) as { text: string }).text), [])).toBeNull();
     const mem = withStandards(MEMORY_INTRO, s.card, MEMORY_INTRO);
     expect(standardsIn(mem)).toBe(s.card);
     const again = withStandards(`${mem}\n## Notes\n- x\n`, `${STANDARDS_HEAD}\nnew\n- Target here: 2`, MEMORY_INTRO);
@@ -262,5 +264,28 @@ describe("Referee: rounds counted across the rename", () => {
       { role: "user", content: [{ type: "text", text: `${REFEREE_HEAD} 2/6: 70/100` }] },
     ];
     expect(refereeRounds(t as never)).toBe(2);
+  });
+});
+
+describe("Referee research: only pages it read, primary sources first", () => {
+  const answer = (benchmarks: { result: string; source: string }[]) => JSON.stringify({ task: "t", benchmarks, target: "0.99", methods: [], practice: [], pitfalls: [] });
+  const search = (urls: string[]) => ({ type: "web_search_tool_result", tool_use_id: "s", content: urls.map((url) => ({ type: "web_search_result", url, title: "x", encrypted_content: "x" })) });
+  const fetched = (url: string) => ({ type: "web_fetch_tool_result", tool_use_id: "f", content: { type: "web_fetch_result", url, content: { type: "document", source: { type: "text", media_type: "text/plain", data: "x" } } } });
+  const BLOG = "https://dev.to/someone/digits-svm";
+  const DOCS = "https://scikit-learn.org/stable/auto_examples/classification/plot_digits_classification.html";
+  it("drops a result seen only in a search snippet", () => {
+    expect(readStandards(answer([{ result: "0.99", source: BLOG }]), [search([BLOG])])).toBeNull();
+  });
+  it("keeps a page it opened, matched without www or the scheme", () => {
+    const s = readStandards(answer([{ result: "0.97", source: "https://www.scikit-learn.org/stable/auto_examples/classification/plot_digits_classification.html" }]), [search([DOCS]), fetched(DOCS)])!;
+    expect(s.sources).toHaveLength(1);
+  });
+  it("drops write-ups when a primary source was read, keeps them when nothing better was", () => {
+    const both = readStandards(answer([{ result: "0.99", source: BLOG }, { result: "0.97", source: DOCS }]), [fetched(BLOG), fetched(DOCS)])!;
+    expect(both.sources).toEqual([DOCS]);
+    const only = readStandards(answer([{ result: "0.99", source: BLOG }]), [fetched(BLOG)])!;
+    expect(only.sources).toEqual([BLOG]);
+    expect(isWriteUp(BLOG)).toBe(true);
+    expect(isWriteUp(DOCS)).toBe(false);
   });
 });

@@ -35,7 +35,7 @@ export const REFEREE_RULES = [
   `Accept only when the sum is ${REFEREE_PASS} or more, result is 18 or more, and nothing blocking is left. Send it back when a fix is clear and doable here: a better-known approach the agent skipped, a result below the standard, a missing baseline or evaluation, a bug, or a "what I'd try next" that is cheap and likely better (then it must try it, not list it). Be concrete: name the change and the number to beat, from the standard.`,
   "Be realistic about the budget: runs are limited (a GPU run is one of the user's few a day; a run lasts up to an hour, or 6 hours with a # timeout: line). Never demand what needs the user (keys, payment, private data) or compute far beyond a notebook (a model trained for weeks on a cluster): judge against the best result reachable in this setting, say which that is, and accept with the limit stated. Don't send work back for style or wording.",
   "The agent may explain in its answer why it did something or why a fix can't be done: weigh that on the evidence, accept a sound reason, and reject an excuse.",
-  'Reply with JSON only, no other text: {"scores": {"request": 0-20, "validity": 0-25, "result": 0-25, "rigor": 0-15, "evidence": 0-15}, "verdict": "accept" or "revise", "standard": "the number to reach for this task in this setting, and its source", "problems": ["each blocking problem, short"], "next": ["each concrete step to take next, short"], "guide": ""}',
+  'Reply with JSON only, no other text: {"scores": {"request": 0-20, "validity": 0-25, "result": 0-25, "rigor": 0-15, "evidence": 0-15}, "verdict": "accept" or "revise", "standard": "the number to reach for this task in this setting, and its source: a source from THE STANDARD (its URL), or a page you opened yourself; never a search snippet", "problems": ["each blocking problem, short"], "next": ["each concrete step to take next, short"], "guide": ""}',
 ].join("\n");
 
 /**
@@ -47,8 +47,8 @@ export const RESEARCH_RULES = [
   "You are the Referee's researcher. An AI agent is doing serious work in a research notebook (machine learning, data science, data engineering, statistics, simulation, research code). Before anyone grades it, find the world's standard for exactly this task, now, on the web.",
   "Search with web_search, at least two different queries (the dataset or benchmark name with the metric; the task with \"state of the art\" or \"leaderboard\"; a well-known reference implementation or winning solution). Open the most authoritative pages with web_fetch: the paper, the leaderboard (Papers with Code, the benchmark's own site, a competition's results), the official reference implementation or its README. Prefer primary sources and recent results.",
   "Sources, best first: the paper or the benchmark's own results, the official documentation (current version) or reference implementation, a recognised leaderboard, then a well-known practitioner write-up. Not mirrors, copies of docs, content farms or anonymous posts when a primary source exists.",
-  "Report only numbers you read on a page, each with that page's URL. Separate the best known result (often a large model or long training) from what a strong result reaches in a notebook setting like this one (a single GPU, minutes to an hour), when they differ.",
-  "You research the standard; you don't grade. Don't judge the agent's numbers. \"target\" is one or two sentences: the number to reach here and where it comes from.",
+  "Report only numbers you read on a page you opened with web_fetch, each with that page's URL: a search snippet isn't a source, and a result cited only from a snippet is dropped. Open at least one primary source (the paper, the benchmark's own results, the official docs or reference implementation). Separate the best known result (often a large model or long training) from what a strong result reaches in a notebook setting like this one (a single GPU, minutes to an hour), when they differ.",
+  "You research the standard; you don't grade. Don't judge the agent's numbers. \"target\" is one or two sentences: the number to reach here, resting only on the results you list in benchmarks.",
   'Reply with JSON only, no other text: {"task": "the task as you understood it", "benchmarks": [{"result": "metric = value, setting (model, data, split)", "source": "URL"}], "target": "the number a strong result reaches in this setting, and why", "methods": ["what the best known solutions do, short"], "practice": ["the accepted way to split, validate and report here, short"], "pitfalls": ["common mistakes on this task, short"]}',
 ].join("\n");
 
@@ -198,6 +198,17 @@ export const STANDARDS_HEAD = "## Standards (Referee research)";
 /** The heading before the rename: memory notes written then are still read, and replaced on the next save. */
 const OLD_STANDARDS_HEAD = "## Standards (Coach research)";
 
+/** Blog platforms and content farms: a result read there counts only when no primary source was read. */
+const WRITE_UPS = /(^|\.)(medium\.com|dev\.to|towardsdatascience\.com|analyticsvidhya\.com|geeksforgeeks\.org|kdnuggets\.com|machinelearningmastery\.com|hashnode\.dev|substack\.com|blogspot\.com|wordpress\.com|quora\.com|reddit\.com|linkedin\.com|datacamp\.com|educative\.io|javatpoint\.com|tutorialspoint\.com|w3schools\.com|simplilearn\.com|builtin\.com|scaler\.com)$/i;
+/** Whether the page is a write-up (a blog post, a tutorial farm) rather than a primary source. */
+export function isWriteUp(url: string): boolean {
+  try {
+    return WRITE_UPS.test(new URL(url).hostname.replace(/^www\./, ""));
+  } catch {
+    return true;
+  }
+}
+
 const URL_RE = /https?:\/\/[^\s"'<>)\]}]+/g;
 const cleanUrl = (u: string) => u.replace(/[.,;:]+$/, "");
 
@@ -205,31 +216,38 @@ const cleanUrl = (u: string) => u.replace(/[.,;:]+$/, "");
  * What the research's turn shows it looked at: the URLs in its search results, opened pages and code
  * runs (not in its own final words), and how many web calls it made.
  */
-export function researchTrail(turn: readonly unknown[]): { seen: Set<string>; lookups: number } {
+export function researchTrail(turn: readonly unknown[]): { seen: Set<string>; opened: Set<string>; lookups: number } {
   const seen = new Set<string>();
+  const opened = new Set<string>();
   let lookups = 0;
   for (const b of turn as Block[]) {
     if (b?.type === "server_tool_use" && (b.name === "web_search" || b.name === "web_fetch")) lookups++;
     if (b?.type === "server_tool_use" && b.name !== "web_search" && b.name !== "web_fetch" && /web_(search|fetch)/.test(JSON.stringify(b.input ?? {}))) lookups++;
     if (typeof b?.type === "string" && b.type.endsWith("_tool_result")) for (const u of JSON.stringify(b.content ?? "").match(URL_RE) ?? []) seen.add(cleanUrl(u));
+    // A page it read in full (web_fetch), not only a search snippet.
+    const page = b?.type === "web_fetch_tool_result" ? (b.content as Block | undefined)?.url : undefined;
+    if (typeof page === "string") opened.add(cleanUrl(page));
   }
-  return { seen, lookups };
+  return { seen, opened, lookups };
 }
 
 /** The research's reply as a card, keeping only sources it actually found; null when it found none. */
 export function readStandards(content: string, turn: readonly unknown[]): Standards | null {
   const j = lastJson(content ?? "", "target");
   if (!j) return null;
-  const { seen, lookups } = researchTrail(turn);
-  // A cited page counts when the research really came across it (a result, an opened page); a
-  // guessed URL doesn't. Matched without the query string or a trailing slash.
-  const key = (u: string) => u.replace(/[?#].*$/, "").replace(/\/$/, "").toLowerCase();
-  const found = new Set([...seen].map(key));
+  const { opened, lookups } = researchTrail(turn);
+  // A cited page counts only when the research opened and read it (web_fetch): a search snippet or a
+  // guessed URL doesn't. Matched without the scheme, "www.", the query string or a trailing slash.
+  const key = (u: string) => u.replace(/[?#].*$/, "").replace(/\/$/, "").replace(/^https?:\/\/(www\.)?/i, "").toLowerCase();
+  const found = new Set([...opened].map(key));
   const real = (u: unknown) => typeof u === "string" && /^https?:\/\//.test(u.trim()) && found.has(key(cleanUrl(u.trim())));
   const list = (v: unknown, n = 6) => (Array.isArray(v) ? v.map((x) => String(x).replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, n) : []);
-  const marks = Array.isArray(j.benchmarks)
-    ? (j.benchmarks as Record<string, unknown>[]).filter((b) => b && real(b.source)).slice(0, 8).map((b) => ({ result: String(b.result ?? "").replace(/\s+/g, " ").trim(), source: cleanUrl(String(b.source).trim()) }))
+  const read = Array.isArray(j.benchmarks)
+    ? (j.benchmarks as Record<string, unknown>[]).filter((b) => b && real(b.source)).map((b) => ({ result: String(b.result ?? "").replace(/\s+/g, " ").trim(), source: cleanUrl(String(b.source).trim()) }))
     : [];
+  // Primary sources first; a blog or content-farm result only when nothing better was read.
+  const primary = read.filter((m) => !isWriteUp(m.source));
+  const marks = (primary.length ? primary : read).slice(0, 8);
   if (!marks.length) return null;
   const target = String(j.target ?? "").replace(/\s+/g, " ").trim();
   const card = [
@@ -315,7 +333,7 @@ function objectEnd(content: string, start: number): number {
 
 /** The line the user reads about the research (the route sends it; researchView reads it back). */
 export function researchLine(r: { lookups: number; kept: boolean; target: string; sources: readonly string[] }): string {
-  return `**The Referee researched the standard** (${r.lookups} web lookups${r.kept ? ', kept in "Assistant memory"' : ""}).${r.target ? ` Target: ${r.target}` : ""}${r.sources.length ? ` Sources: ${r.sources.slice(0, 5).join(", ")}` : ""}`;
+  return `**The Referee researched the standard** (${r.lookups} web lookup${r.lookups === 1 ? "" : "s"}${r.kept ? ', kept in "Assistant memory"' : ""}).${r.target ? ` Target: ${r.target}` : ""}${r.sources.length ? ` Sources: ${r.sources.slice(0, 5).join(", ")}` : ""}`;
 }
 
 export type RefereeView =
